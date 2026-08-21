@@ -1,2 +1,99 @@
-import { Stub } from "@/components/ui-stub";
-export default function Page(){return <Stub title="Upload PDF" note="Server-side Gemini extraction — coming in Phase 4."/>;}
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { Button, Card } from "@/components/ui";
+import { fmtL } from "@/lib/utils";
+import { importExtracted } from "./actions";
+import type { ExtractResult } from "@/lib/gemini";
+
+export default function UploadPage() {
+  const router = useRouter();
+  const [file, setFile] = useState<File | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<(ExtractResult & { file_name?: string }) | null>(null);
+
+  async function extract() {
+    if (!file) return;
+    setBusy(true); setErr(null); setStatus("Extracting with Gemini… (large PDFs take ~30s)"); setResult(null);
+    try {
+      const fd = new FormData(); fd.append("file", file);
+      const res = await fetch("/api/extract", { method: "POST", body: fd });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Extraction failed.");
+      setResult(data);
+      const pc = data.projects?.length ?? 0;
+      const wc = (data.projects ?? []).reduce((s: number, p: any) => s + (p.subprojects ?? []).reduce((a: number, sp: any) => a + (sp.works?.length ?? 0), 0), 0);
+      setStatus(`Extracted ${pc} project(s), ${wc} work(s). Review below, then import.`);
+    } catch (e: any) { setErr(e.message); setStatus(null); }
+    finally { setBusy(false); }
+  }
+
+  async function doImport() {
+    if (!result) return;
+    setBusy(true); setErr(null);
+    try {
+      const r = await importExtracted(result.projects, result.file_name);
+      setStatus(`✅ Imported ${r.imported} project(s)${r.skipped ? `, skipped ${r.skipped} duplicate(s)` : ""}.`);
+      setResult(null);
+      setTimeout(() => router.push("/finance/projects"), 900);
+    } catch (e: any) { setErr(e.message); }
+    finally { setBusy(false); }
+  }
+
+  const totalAmount = (result?.projects ?? []).reduce(
+    (s, p) => s + (p.subprojects ?? []).reduce((a, sp) => a + (sp.works ?? []).reduce((b, w) => b + (Number(w.amount) || 0), 0), 0), 0);
+
+  return (
+    <div className="p-6">
+      <header className="mb-5">
+        <h1 className="text-2xl font-extrabold text-forest-dark">Upload PDF</h1>
+        <p className="text-sm text-black/50">Extract projects, subprojects & works from a forest report using Gemini — server-side, key never leaves the server.</p>
+      </header>
+
+      <Card className="p-5">
+        <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-forest/30 bg-forest-tint/40 p-8 text-center">
+          <span className="text-3xl">📄</span>
+          <span className="mt-2 text-sm font-semibold text-forest-dark">{file ? file.name : "Choose a PDF to extract"}</span>
+          <span className="text-xs text-black/45">{file ? `${(file.size / 1024).toFixed(0)} KB` : "ANR / CAMPA project report · max 20 MB"}</span>
+          <input type="file" accept="application/pdf" className="hidden" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setResult(null); setStatus(null); setErr(null); }} />
+        </label>
+        <div className="mt-3 flex gap-2">
+          <Button onClick={extract} disabled={!file || busy}>{busy && !result ? "Extracting…" : "🪄 Extract with Gemini"}</Button>
+          {file && <Button variant="outline" onClick={() => { setFile(null); setResult(null); setStatus(null); setErr(null); }}>Clear</Button>}
+        </div>
+        {status && <div className="mt-3 rounded-lg bg-forest-tint px-3 py-2 text-sm text-forest-dark">{status}</div>}
+        {err && <div className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{err}</div>}
+      </Card>
+
+      {result && result.projects.length > 0 && (
+        <Card className="mt-4 p-5">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="font-bold text-forest-dark">Preview · {result.projects.length} project(s) · {fmtL(totalAmount)}</h2>
+            <div className="flex gap-2">
+              <Button onClick={doImport} disabled={busy}>{busy ? "Importing…" : "✅ Import all"}</Button>
+              <Button variant="outline" onClick={() => setResult(null)}>Discard</Button>
+            </div>
+          </div>
+          <div className="space-y-3">
+            {result.projects.map((p, i) => (
+              <div key={i} className="rounded-xl border border-black/5 p-3">
+                <div className="font-bold text-forest-dark">{p.name} <span className="text-xs font-normal text-black/45">{[p.scheme, p.year].filter(Boolean).join(" · ")}</span></div>
+                {(p.subprojects ?? []).map((sp, j) => (
+                  <div key={j} className="ml-3 mt-1">
+                    <div className="text-sm font-semibold">{sp.name} {sp.sanctioned ? <span className="text-black/45">· {fmtL(sp.sanctioned)}</span> : null}</div>
+                    <ul className="ml-4 list-disc text-xs text-black/60">
+                      {(sp.works ?? []).map((w, k) => <li key={k}>{w.name} — {fmtL(w.amount || 0)} <span className="text-black/40">({w.category ?? "labour"})</span></li>)}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+    </div>
+  );
+}

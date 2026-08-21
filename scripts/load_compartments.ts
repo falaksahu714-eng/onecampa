@@ -1,0 +1,103 @@
+/**
+ * Load the 402 Kawardha compartments (वनकक्ष) from the Division Details PDF
+ * into forest.compartments (creating beats + circles), using Gemini to parse
+ * the Krutidev-encoded PDF into structured data.
+ *
+ *   pnpm tsx scripts/load_compartments.ts "/path/to/Didision Datils.pdf"
+ */
+import { createClient } from "@supabase/supabase-js";
+import { readFileSync } from "fs";
+import { config } from "dotenv"; config({ path: ".env.local" });
+
+const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
+  db: { schema: process.env.NEXT_PUBLIC_SUPABASE_SCHEMA || "forest" }, auth: { persistSession: false },
+});
+const KEY = process.env.GEMINI_API_KEY!;
+const MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+
+const TARGET_RANGES = ["Kawardha Range", "Taregaon Range", "S.Lohara Range", "Rengakhar Range", "Khara Range", "East Pandriya Range", "West Pandriya Range"];
+
+const PROMPT = `This is a Chhattisgarh Forest Department compartment list (वनकक्ष) for Kawardha Division.
+Columns: उप वनमंडल (sub-division) | परिक्षेत्र (range) | उप परिक्षेत्र (beat) | परिसर (circle) | RF/PF/OA | वनकक्ष (compartment number).
+Extract EVERY row. For "range", normalize the परिक्षेत्र to EXACTLY one of:
+${TARGET_RANGES.join(", ")}
+(कवर्धा→Kawardha Range, तरेगांव→Taregaon Range, सहसपुर लोहारा/स.लोहारा→S.Lohara Range, रेंगाखार→Rengakhar Range,
+खारा→Khara Range, पंडरिया पूर्व→East Pandriya Range, पंडरिया पश्चिम→West Pandriya Range).
+For beat/circle transliterate the Hindi to readable English (or leave blank if unclear).
+ctype is one of RF, PF, OA. number is the वनकक्ष value as text (e.g. "47", "312", "OA/01").`;
+
+const SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    compartments: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: { range: { type: "STRING" }, beat: { type: "STRING" }, circle: { type: "STRING" }, ctype: { type: "STRING" }, number: { type: "STRING" } },
+        required: ["range", "ctype", "number"],
+      },
+    },
+  },
+  required: ["compartments"],
+};
+
+async function gemini(base64: string) {
+  const body = {
+    contents: [{ parts: [{ text: PROMPT }, { inline_data: { mime_type: "application/pdf", data: base64 } }] }],
+    generationConfig: { responseMimeType: "application/json", responseSchema: SCHEMA, temperature: 0 },
+  };
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${KEY}`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`Gemini ${res.status}: ${(await res.text()).slice(0, 300)}`);
+  const data = await res.json();
+  return JSON.parse(data.candidates[0].content.parts[0].text);
+}
+
+(async () => {
+  const pdfPath = process.argv[2] || "/Users/vipinkumargautam/forest-dash/Didision Datils.pdf";
+  console.log("Parsing", pdfPath, "with Gemini…");
+  const b64 = readFileSync(pdfPath).toString("base64");
+  const { compartments } = await gemini(b64);
+  console.log("Gemini returned", compartments.length, "compartments");
+
+  const { data: div } = await db.from("divisions").select("id").eq("code", "KWD").single();
+  const { data: ranges } = await db.from("ranges").select("id,name").eq("division_id", div!.id);
+  const rangeId = new Map((ranges ?? []).map((r: any) => [r.name, r.id]));
+
+  const beatCache = new Map<string, string>();   // range|beat -> beat_id
+  const circleCache = new Map<string, string>(); // beat|circle -> circle_id
+  let inserted = 0, skippedRange = 0;
+
+  for (const c of compartments) {
+    const rid = rangeId.get(c.range);
+    if (!rid) { skippedRange++; continue; }
+
+    let beatId: string | null = null;
+    if (c.beat?.trim()) {
+      const bk = c.range + "|" + c.beat.trim();
+      beatId = beatCache.get(bk) ?? null;
+      if (!beatId) {
+        let { data: b } = await db.from("beats").select("id").eq("range_id", rid).eq("name", c.beat.trim()).maybeSingle();
+        if (!b) ({ data: b } = await db.from("beats").insert({ range_id: rid, division_id: div!.id, name: c.beat.trim() }).select("id").single());
+        beatId = b!.id as string; beatCache.set(bk, beatId);
+      }
+    }
+    let circleId: string | null = null;
+    if (beatId && c.circle?.trim()) {
+      const ck = beatId + "|" + c.circle.trim();
+      circleId = circleCache.get(ck) ?? null;
+      if (!circleId) {
+        let { data: cir } = await db.from("circles").select("id").eq("beat_id", beatId).eq("name", c.circle.trim()).maybeSingle();
+        if (!cir) ({ data: cir } = await db.from("circles").insert({ beat_id: beatId, name: c.circle.trim() }).select("id").single());
+        circleId = cir!.id as string; circleCache.set(ck, circleId);
+      }
+    }
+    const ctype = ["RF", "PF", "OA"].includes((c.ctype || "").toUpperCase()) ? c.ctype.toUpperCase() : "RF";
+    const { error } = await db.from("compartments").insert({
+      range_id: rid, division_id: div!.id, circle_id: circleId, number: String(c.number), ctype,
+    });
+    if (!error) inserted++;
+  }
+  console.log(`\nDone. Inserted ${inserted} compartments · ${beatCache.size} beats · ${circleCache.size} circles · ${skippedRange} skipped (range unmatched).`);
+})().catch((e) => { console.error("ERROR:", e.message); process.exit(1); });
