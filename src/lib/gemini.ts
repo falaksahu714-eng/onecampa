@@ -1,19 +1,19 @@
 /** Server-side Gemini PDF → structured project extraction. */
 
-const EXTRACTION_PROMPT = `You extract structured project/budget data from Indian Forest Department
-project reports (परियोजना प्रतिवेदन) for ANR (silvicultural coupe) and CAMPA (compensatory afforestation) schemes.
+const EXTRACTION_PROMPT = `Extract the budget data from this Indian Forest Department coupe/project plan (ANR or CAMPA).
+IMPORTANT: the ENTIRE document is ONE single project — output EXACTLY ONE object in "projects".
+Inside it: each year (प्रथम/द्वितीय/… वर्ष, 2025-26 …) is a SUBPROJECT, and each budget table line-item is a WORK.
+Do NOT create a separate project per year or per work-row. Keep Hindi/English names as written.
+Amounts are absolute rupees (expand लाख). category ∈ labour|material|composite. kind ∈ anr|campa. Include every line item.
+Also read from the document header:
+- "compartment": the कक्ष क्रमांक / वनकक्ष / Coupe No. (e.g. "215", "RF 52")
+- "area_ha": the रकबा / area in hectares (e.g. 240.867)
+- "range": the परिक्षेत्र (forest range). Normalize to EXACTLY one of: Kawardha Range, Taregaon Range,
+  S.Lohara Range, Rengakhar Range, Khara Range, East Pandriya Range, West Pandriya Range,
+  Bho. Sanctuary Kawardha, Bho. Sanctuary Chilpi. Leave "" if not stated.
 
-Map the document to this hierarchy:
-- Each coupe / site / scheme block = a PROJECT (keep Hindi+English names as written).
-- Each fiscal year within a project = a SUBPROJECT (e.g. "प्रथम वर्ष 2025-26").
-- Each budget line item / table row = a WORK.
-
-Rules:
-- Amounts are ABSOLUTE rupees (expand लाख/lakh to full rupees; no abbreviations).
-- subproject.sanctioned = the योग / total row for that year.
-- work.category: "labour" | "material" | "composite" (use "composite" for per-hectare aggregate items like fencing).
-- Include EVERY visible line item (सुरक्षा, फेंसिंग, अग्नि सुरक्षा, आदि). Omit numbers you cannot read reliably.
-- kind: "anr" or "campa".`;
+Output ONLY valid JSON (no markdown) of this shape:
+{"projects":[{"name":"...","compartment":"...","range":"...","scheme":"...","kind":"anr|campa","year":"...","area_ha":0,"subprojects":[{"name":"...","sanctioned":0,"works":[{"name":"...","category":"labour","amount":0,"qty":0,"unit":"...","rate":0}]}]}]}`;
 
 const RESPONSE_SCHEMA = {
   type: "OBJECT",
@@ -64,7 +64,7 @@ const RESPONSE_SCHEMA = {
 
 export interface ExtractedWork { name: string; category?: string; amount?: number; qty?: number; unit?: string; rate?: number; }
 export interface ExtractedSub { name: string; sanctioned?: number; works?: ExtractedWork[]; }
-export interface ExtractedProject { name: string; scheme?: string; kind?: string; year?: string; area_ha?: number; subprojects?: ExtractedSub[]; }
+export interface ExtractedProject { name: string; compartment?: string; range?: string; scheme?: string; kind?: string; year?: string; area_ha?: number; subprojects?: ExtractedSub[]; }
 export interface ExtractResult { projects: ExtractedProject[]; }
 
 const RETRIABLE = new Set([429, 500, 502, 503, 504]);
@@ -125,22 +125,25 @@ async function runGenerate(pdfPart: Record<string, unknown>[]): Promise<ExtractR
   const body = {
     contents: [{ parts: [{ text: EXTRACTION_PROMPT }, ...pdfPart] }],
     generationConfig: {
+      // NOTE: a strict responseSchema makes Gemini return {projects:[]} for some
+      // dense/varied coupe plans — JSON mode + the prompt's structure spec is more
+      // robust (fields are normalized on import). Schema kept for reference only.
       responseMimeType: "application/json",
-      responseSchema: RESPONSE_SCHEMA,
       temperature: 0.1,
       maxOutputTokens: 65536,          // dense multi-year coupe plans → avoid truncation
       thinkingConfig: { thinkingBudget: 0 }, // disable 2.5 "thinking" → ~5-10x faster
     },
   };
+  void RESPONSE_SCHEMA;
 
   let lastErr = "";
-  for (let attempt = 1; attempt <= 4; attempt++) {
+  const MAX = 6;
+  for (let attempt = 1; attempt <= MAX; attempt++) {
     const res = await callGemini(model, key, body);
     if (res.ok) {
       const data = await res.json();
       const text = data?.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
       if (!text) {
-        // empty/truncated → retry
         lastErr = "empty response (possible truncation)";
         await new Promise((r) => setTimeout(r, 1500 * attempt));
         continue;
@@ -153,6 +156,12 @@ async function runGenerate(pdfPart: Record<string, unknown>[]): Promise<ExtractR
       }
       if (!parsed) { lastErr = "unparseable JSON (truncated?)"; await new Promise((r) => setTimeout(r, 1500 * attempt)); continue; }
       if (!parsed.projects || !Array.isArray(parsed.projects)) parsed = { projects: [] };
+      // Gemini flakily returns {projects:[]} for dense docs — retry an empty extraction
+      if (parsed.projects.length === 0 && attempt < MAX) {
+        lastErr = "empty extraction (0 projects) — retrying";
+        await new Promise((r) => setTimeout(r, 1200 * attempt));
+        continue;
+      }
       return parsed;
     }
     const bodyText = await res.text().catch(() => "");

@@ -25,14 +25,24 @@ async function extractPdf(path: string): Promise<ExtractedProject[]> {
   return r.projects;
 }
 
-async function insertProjects(projects: ExtractedProject[], divId: string, adminId: string | null, source: string) {
+async function insertProjects(
+  projects: ExtractedProject[], divId: string, adminId: string | null, source: string, rangeByName: Map<string, string>
+) {
   let imported = 0, workCount = 0;
+  const stem = source.replace(/\.pdf$/i, "");
   for (const p of projects) {
-    const name = (p.name || "").trim(); if (!name) continue;
-    const { data: exists } = await db.from("projects").select("id").eq("division_id", divId).eq("name", name).eq("year", p.year || "").maybeSingle();
+    const base = (p.name || "").trim(); if (!base) continue;
+    // unique identifier = कक्ष क्रमांक (from PDF, else filename) + रकबा (area)
+    const comp = (p.compartment || "").trim() || stem;
+    const rakba = p.area_ha != null ? `${p.area_ha} हे` : "";
+    const idParts = [comp ? `कक्ष ${comp}` : "", rakba].filter(Boolean).join(" · ");
+    const name = idParts ? `${base} — ${idParts}` : base;
+    const rangeId = p.range ? rangeByName.get(p.range.trim()) ?? null : null;
+    // dedup by the unique (name, source_pdf)
+    const { data: exists } = await db.from("projects").select("id").eq("division_id", divId).eq("name", name).eq("source_pdf", source).maybeSingle();
     if (exists) continue;
     const { data: proj, error } = await db.from("projects").insert({
-      division_id: divId, range_id: null, name, scheme: p.scheme || null, year: p.year || null,
+      division_id: divId, range_id: rangeId, name, scheme: p.scheme || null, year: p.year || null,
       kind: p.kind === "campa" ? "campa" : "anr", area_ha: p.area_ha ?? null, source_pdf: source, created_by: adminId,
     }).select("id").single();
     if (error || !proj) { console.warn("    skip project", name, error?.message); continue; }
@@ -58,13 +68,15 @@ async function insertProjects(projects: ExtractedProject[], divId: string, admin
   const pdfs = readdirSync(folder).filter((f) => f.toLowerCase().endsWith(".pdf")).sort();
   const { data: div } = await db.from("divisions").select("id").eq("code", "KWD").single();
   const { data: admin } = await db.from("users").select("id").eq("role", "admin").limit(1).maybeSingle();
+  const { data: ranges } = await db.from("ranges").select("id,name").eq("division_id", div!.id);
+  const rangeByName = new Map((ranges ?? []).map((r: any) => [r.name, r.id]));
   console.log(`Importing ${pdfs.length} PDFs from ${folder}\n`);
   let totProj = 0, totWork = 0;
   for (const f of pdfs) {
     console.log(`▸ ${f}`);
     try {
       const projects = await extractPdf(join(folder, f));
-      const { imported, workCount } = await insertProjects(projects, div!.id, admin?.id ?? null, f);
+      const { imported, workCount } = await insertProjects(projects, div!.id, admin?.id ?? null, f, rangeByName);
       console.log(`  ✓ ${imported} projects, ${workCount} works\n`);
       totProj += imported; totWork += workCount;
     } catch (e: any) { console.warn(`  ✗ ${f}: ${e.message}\n`); }

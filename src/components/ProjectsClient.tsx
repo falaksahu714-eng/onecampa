@@ -20,7 +20,7 @@ export interface SubNode {
 }
 export interface ProjectNode {
   id: string; name: string; scheme: string | null; year: string | null; kind: string | null;
-  area_ha: number | null; description: string | null;
+  area_ha: number | null; description: string | null; source_pdf: string | null; range_name: string | null;
   sanctioned: number; disbursed: number; subprojects: SubNode[];
 }
 
@@ -89,8 +89,10 @@ export function ProjectsClient({ projects, canEdit }: { projects: ProjectNode[];
                   <button onClick={() => toggle(p.id)} className="text-forest">{isOpen ? "▾" : "▸"}</button>
                   <div className="flex-1 cursor-pointer" onClick={() => toggle(p.id)}>
                     <div className="font-bold text-forest-dark">{p.name}</div>
-                    <div className="text-xs text-black/50">
-                      {[p.scheme, p.year, `${p.subprojects.length} subprojects`].filter(Boolean).join(" · ")}
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs text-black/50">
+                      <span>{[p.scheme, p.year, `${p.subprojects.length} subprojects`].filter(Boolean).join(" · ")}</span>
+                      {p.range_name && <Badge className="bg-forest-tint text-forest-dark">📍 {p.range_name}</Badge>}
+                      {p.source_pdf && <Badge className="bg-black/[.06] text-black/55">📄 {p.source_pdf}</Badge>}
                     </div>
                   </div>
                   <div className="text-right">
