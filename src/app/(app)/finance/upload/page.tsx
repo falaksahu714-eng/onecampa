@@ -2,10 +2,14 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { PDFDocument } from "pdf-lib";
 import { Button, Card } from "@/components/ui";
 import { fmtL } from "@/lib/utils";
 import { importExtracted } from "./actions";
-import type { ExtractResult } from "@/lib/gemini";
+import { mergeProjects } from "@/lib/extract-merge";
+import type { ExtractResult, ExtractedProject } from "@/lib/gemini";
+
+const BATCH_PAGES = 3; // small batches keep each request under the serverless timeout
 
 export default function UploadPage() {
   const router = useRouter();
@@ -13,20 +17,45 @@ export default function UploadPage() {
   const [status, setStatus] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState(0);
   const [result, setResult] = useState<(ExtractResult & { file_name?: string }) | null>(null);
+
+  async function extractBatch(bytes: Uint8Array): Promise<ExtractedProject[]> {
+    const fd = new FormData();
+    fd.append("file", new File([bytes as BlobPart], "batch.pdf", { type: "application/pdf" }));
+    const res = await fetch("/api/extract", { method: "POST", body: fd });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Extraction failed.");
+    return data.projects ?? [];
+  }
 
   async function extract() {
     if (!file) return;
-    setBusy(true); setErr(null); setStatus("Extracting with Gemini… (large PDFs take ~30s)"); setResult(null);
+    setBusy(true); setErr(null); setResult(null); setProgress(0);
     try {
-      const fd = new FormData(); fd.append("file", file);
-      const res = await fetch("/api/extract", { method: "POST", body: fd });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Extraction failed.");
-      setResult(data);
-      const pc = data.projects?.length ?? 0;
-      const wc = (data.projects ?? []).reduce((s: number, p: any) => s + (p.subprojects ?? []).reduce((a: number, sp: any) => a + (sp.works?.length ?? 0), 0), 0);
-      setStatus(`Extracted ${pc} project(s), ${wc} work(s). Review below, then import.`);
+      const src = await PDFDocument.load(await file.arrayBuffer());
+      const total = src.getPageCount();
+      const nBatches = Math.max(1, Math.ceil(total / BATCH_PAGES));
+      setStatus(`Extracting ${total} page(s) in ${nBatches} batch(es) with Gemini…`);
+
+      let merged: ExtractedProject[] = [];
+      for (let b = 0; b < nBatches; b++) {
+        const start = b * BATCH_PAGES;
+        const idxs = Array.from({ length: Math.min(BATCH_PAGES, total - start) }, (_, i) => start + i);
+        const sub = await PDFDocument.create();
+        const pages = await sub.copyPages(src, idxs);
+        pages.forEach((p) => sub.addPage(p));
+        const bytes = await sub.save();
+
+        const batchProjects = await extractBatch(bytes);
+        merged = mergeProjects(merged, batchProjects);
+        setProgress(Math.round(((b + 1) / nBatches) * 100));
+        setStatus(`Batch ${b + 1}/${nBatches} done · ${merged.length} project(s) so far…`);
+      }
+
+      const wc = merged.reduce((s, p) => s + (p.subprojects ?? []).reduce((a, sp) => a + (sp.works?.length ?? 0), 0), 0);
+      setResult({ projects: merged, file_name: file.name });
+      setStatus(`✅ Extracted ${merged.length} project(s), ${wc} work(s). Review below, then import.`);
     } catch (e: any) { setErr(e.message); setStatus(null); }
     finally { setBusy(false); }
   }
@@ -64,7 +93,16 @@ export default function UploadPage() {
           <Button onClick={extract} disabled={!file || busy}>{busy && !result ? "Extracting…" : "🪄 Extract with Gemini"}</Button>
           {file && <Button variant="outline" onClick={() => { setFile(null); setResult(null); setStatus(null); setErr(null); }}>Clear</Button>}
         </div>
-        {status && <div className="mt-3 rounded-lg bg-forest-tint px-3 py-2 text-sm text-forest-dark">{status}</div>}
+        {status && (
+          <div className="mt-3 rounded-lg bg-forest-tint px-3 py-2 text-sm text-forest-dark">
+            {status}
+            {busy && progress > 0 && (
+              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/60">
+                <div className="h-full rounded-full bg-forest transition-all" style={{ width: `${progress}%` }} />
+              </div>
+            )}
+          </div>
+        )}
         {err && <div className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{err}</div>}
       </Card>
 

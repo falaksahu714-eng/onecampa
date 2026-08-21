@@ -93,7 +93,13 @@ export async function extractFromPdf(base64Pdf: string): Promise<ExtractResult> 
 
   const body = {
     contents: [{ parts: [{ text: EXTRACTION_PROMPT }, { inline_data: { mime_type: "application/pdf", data: base64Pdf } }] }],
-    generationConfig: { responseMimeType: "application/json", responseSchema: RESPONSE_SCHEMA, temperature: 0.1 },
+    generationConfig: {
+      responseMimeType: "application/json",
+      responseSchema: RESPONSE_SCHEMA,
+      temperature: 0.1,
+      maxOutputTokens: 32768,          // dense multi-work pages → avoid truncation
+      thinkingConfig: { thinkingBudget: 0 }, // disable 2.5 "thinking" → ~5-10x faster
+    },
   };
 
   let lastErr = "";
@@ -102,14 +108,19 @@ export async function extractFromPdf(base64Pdf: string): Promise<ExtractResult> 
     if (res.ok) {
       const data = await res.json();
       const text = data?.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
-      if (!text) throw new Error("Gemini returned an empty response.");
-      let parsed: ExtractResult;
+      if (!text) {
+        // empty/truncated → retry
+        lastErr = "empty response (possible truncation)";
+        await new Promise((r) => setTimeout(r, 1500 * attempt));
+        continue;
+      }
+      let parsed: ExtractResult | null = null;
       try { parsed = JSON.parse(text); }
       catch {
         const m = text.match(/\{[\s\S]*\}/);
-        if (!m) throw new Error("Could not parse Gemini JSON output.");
-        parsed = JSON.parse(m[0]);
+        try { if (m) parsed = JSON.parse(m[0]); } catch { /* fall through */ }
       }
+      if (!parsed) { lastErr = "unparseable JSON (truncated?)"; await new Promise((r) => setTimeout(r, 1500 * attempt)); continue; }
       if (!parsed.projects || !Array.isArray(parsed.projects)) parsed = { projects: [] };
       return parsed;
     }
