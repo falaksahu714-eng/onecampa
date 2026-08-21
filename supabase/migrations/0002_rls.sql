@@ -47,7 +47,8 @@ create policy profiles_admin_all on forest.profiles for all using (forest.is_adm
 create or replace function forest.guard_profile_privilege()
 returns trigger language plpgsql security definer set search_path = forest, public as $$
 begin
-  if not forest.is_admin() then
+  -- auth.uid() is null for service-role / seed / SECURITY DEFINER paths → allow those
+  if auth.uid() is not null and not forest.is_admin() then
     if new.role <> old.role or new.division_id is distinct from old.division_id
        or new.range_id is distinct from old.range_id or new.is_active <> old.is_active then
       raise exception 'Only an admin can change role/scope/active';
@@ -60,10 +61,11 @@ create trigger guard_profile before update on forest.profiles
   for each row execute function forest.guard_profile_privilege();
 
 -- ---------- org / reference tables: division-wide read, admin write ----------
+-- circles is handled separately (it has no division_id column).
 do $$
 declare t text;
 begin
-  for t in select unnest(array['divisions','sub_divisions','ranges','beats','circles','compartments','sor_rates']) loop
+  for t in select unnest(array['divisions','sub_divisions','ranges','beats','compartments','sor_rates']) loop
     execute format('drop policy if exists %I_sel on forest.%I', t, t);
     -- divisions has no division_id column of its own → compare id
     if t = 'divisions' then
@@ -76,14 +78,15 @@ begin
   end loop;
 end $$;
 
--- sub_divisions has no division_id? it does. beats/compartments have division_id (denorm). circles does NOT.
--- Fix circles (no division_id): read if its beat is in the user's division.
+-- circles (no division_id): read if its beat is in the user's division; admin writes.
 drop policy if exists circles_sel on forest.circles;
 create policy circles_sel on forest.circles for select using (
   forest.is_admin() or exists (
     select 1 from forest.beats b where b.id = circles.beat_id and b.division_id = forest.auth_division()
   )
 );
+drop policy if exists circles_admin on forest.circles;
+create policy circles_admin on forest.circles for all using (forest.is_admin()) with check (forest.is_admin());
 
 -- ---------- projects / subprojects / works ----------
 -- SELECT: division-wide. WRITE: DFO/admin anywhere in division, maker only own range.
