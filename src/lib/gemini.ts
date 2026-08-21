@@ -86,18 +86,49 @@ async function callGemini(model: string, key: string, body: unknown): Promise<Re
   return res;
 }
 
+/** Upload a large PDF via the Gemini File API (avoids the ~20MB inline limit). */
+async function uploadPdf(bytes: Buffer, key: string): Promise<string> {
+  const up = await fetch(`https://generativelanguage.googleapis.com/upload/v1beta/files?key=${encodeURIComponent(key)}`, {
+    method: "POST",
+    headers: { "X-Goog-Upload-Protocol": "raw", "Content-Type": "application/pdf" },
+    body: bytes as unknown as BodyInit,
+  });
+  if (!up.ok) throw new Error(`File upload failed: HTTP ${up.status}`);
+  let file = (await up.json()).file;
+  for (let i = 0; i < 30 && file?.state === "PROCESSING"; i++) {
+    await new Promise((r) => setTimeout(r, 2000));
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/${file.name}?key=${encodeURIComponent(key)}`);
+    file = await r.json();
+  }
+  if (file?.state !== "ACTIVE") throw new Error(`Uploaded file not ACTIVE (state=${file?.state}).`);
+  return file.uri;
+}
+
+/** Extract from raw PDF bytes: inline for small files, File API for large/scanned ones. */
+export async function extractFromPdfBytes(bytes: Buffer): Promise<ExtractResult> {
+  if (bytes.length < 15 * 1024 * 1024) return extractFromPdf(bytes.toString("base64"));
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) throw new Error("Extraction is not configured (GEMINI_API_KEY missing).");
+  const uri = await uploadPdf(bytes, key);
+  return runGenerate([{ file_data: { mime_type: "application/pdf", file_uri: uri } }]);
+}
+
 export async function extractFromPdf(base64Pdf: string): Promise<ExtractResult> {
+  return runGenerate([{ inline_data: { mime_type: "application/pdf", data: base64Pdf } }]);
+}
+
+async function runGenerate(pdfPart: Record<string, unknown>[]): Promise<ExtractResult> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error("Extraction is not configured (GEMINI_API_KEY missing).");
   const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
 
   const body = {
-    contents: [{ parts: [{ text: EXTRACTION_PROMPT }, { inline_data: { mime_type: "application/pdf", data: base64Pdf } }] }],
+    contents: [{ parts: [{ text: EXTRACTION_PROMPT }, ...pdfPart] }],
     generationConfig: {
       responseMimeType: "application/json",
       responseSchema: RESPONSE_SCHEMA,
       temperature: 0.1,
-      maxOutputTokens: 32768,          // dense multi-work pages → avoid truncation
+      maxOutputTokens: 65536,          // dense multi-year coupe plans → avoid truncation
       thinkingConfig: { thinkingBudget: 0 }, // disable 2.5 "thinking" → ~5-10x faster
     },
   };
