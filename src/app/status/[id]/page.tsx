@@ -61,7 +61,7 @@ export default async function StatusPage({ params }: { params: Promise<{ id: str
         <div className="rounded-2xl bg-white p-6 shadow">
           <div className="mb-1 text-xs text-black/50">IX-59 Voucher</div>
           <div className="text-xl font-extrabold text-forest-dark">{v.challan_no}</div>
-          <div className="mt-1 text-sm text-black/60">{v.range_name} Range</div>
+          <div className="mt-1 text-sm text-black/60">{v.range_name}</div>
 
           <div className="my-4 rounded-xl bg-forest-tint p-4 text-center">
             <div className="text-3xl font-extrabold text-forest-dark">{fmt(v.total_amount)}</div>
