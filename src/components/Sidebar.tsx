@@ -2,9 +2,8 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
-import type { Profile } from "@/lib/types";
+import type { Session } from "@/lib/session";
 
 const ROLE_LABEL: Record<string, string> = {
   admin: "Admin", dfo: "DFO", range_maker: "Maker (RFO)", range_checker: "Checker (SDO)",
@@ -27,12 +26,12 @@ const ADMIN = [
   { href: "/admin/sor", label: "SOR Rates", icon: "📋" },
 ];
 
-export function Sidebar({ profile }: { profile: Profile }) {
+export function Sidebar({ session }: { session: Session }) {
   const pathname = usePathname();
   const router = useRouter();
 
   async function signOut() {
-    await createClient().auth.signOut();
+    await fetch("/api/auth/logout", { method: "POST" });
     router.replace("/login");
     router.refresh();
   }
@@ -64,14 +63,14 @@ export function Sidebar({ profile }: { profile: Profile }) {
       </div>
 
       <div className="mb-4 rounded-xl bg-white/10 p-3">
-        <div className="text-sm font-bold">{profile.full_name || profile.email}</div>
-        <div className="text-[11px] text-white/60">{ROLE_LABEL[profile.role] ?? profile.role}</div>
+        <div className="text-sm font-bold">{session.name || session.email}</div>
+        <div className="text-[11px] text-white/60">{ROLE_LABEL[session.role] ?? session.role}</div>
       </div>
 
       <nav className="flex-1 overflow-y-auto">
         <Section title="Finance" items={FINANCE} />
         <Section title="Operation" items={OPERATION} />
-        {profile.role === "admin" && <Section title="Admin" items={ADMIN} />}
+        {session.role === "admin" && <Section title="Admin" items={ADMIN} />}
       </nav>
 
       <button onClick={signOut}

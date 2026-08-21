@@ -1,31 +1,44 @@
-import { createClient } from "@/lib/supabase/server";
-import { getProfile } from "@/lib/auth";
+import { db } from "@/lib/db";
+import { getSession } from "@/lib/auth";
 import { Card, StatusBadge } from "@/components/ui";
 import { fmtL } from "@/lib/utils";
 import Link from "next/link";
 
 export const dynamic = "force-dynamic";
 
-async function safe<T>(p: PromiseLike<{ data: T | null }>, fallback: T): Promise<T> {
-  try { const { data } = await p; return (data ?? fallback) as T; } catch { return fallback; }
-}
-
 export default async function DashboardPage() {
-  const profile = await getProfile();
-  const supabase = await createClient();
+  const session = await getSession();
+  const supabase = db();
+  const divisionId = session?.division_id ?? "";
 
-  const [projects, vouchers, budget] = await Promise.all([
-    safe(supabase.from("projects").select("id", { count: "exact" }), [] as { id: string }[]),
-    safe(supabase.from("vouchers").select("id,status,total_amount,payee_name,challan_no,created_at").order("created_at", { ascending: false }).limit(6), [] as any[]),
-    safe(supabase.from("v_project_budget").select("sanctioned,disbursed"), [] as { sanctioned: number; disbursed: number }[]),
-  ]);
+  // scope everything to the signed-in user's division; tolerate an empty DB
+  let projectCount = 0;
+  let vouchers: any[] = [];
+  let budget: { sanctioned: number; disbursed: number }[] = [];
+  try {
+    const [pc, vs, bd] = await Promise.all([
+      supabase.from("projects").select("id", { count: "exact", head: true }).eq("division_id", divisionId),
+      supabase
+        .from("vouchers")
+        .select("id,status,total_amount,payee_name,challan_no,created_at")
+        .eq("division_id", divisionId)
+        .order("created_at", { ascending: false })
+        .limit(6),
+      supabase.from("v_project_budget").select("sanctioned,disbursed"),
+    ]);
+    projectCount = pc.count ?? 0;
+    vouchers = vs.data ?? [];
+    budget = (bd.data as any[]) ?? [];
+  } catch {
+    /* DB not seeded yet — show zeros */
+  }
 
   const sanctioned = budget.reduce((s, b) => s + Number(b.sanctioned || 0), 0);
   const disbursed = budget.reduce((s, b) => s + Number(b.disbursed || 0), 0);
   const pending = vouchers.filter((v) => v.status === "raised" || v.status === "certified").length;
 
   const kpis = [
-    { k: "Projects", v: projects.length, tint: "bg-forest-tint text-forest-dark" },
+    { k: "Projects", v: projectCount, tint: "bg-forest-tint text-forest-dark" },
     { k: "Sanctioned", v: fmtL(sanctioned), tint: "bg-blue-50 text-blue-800" },
     { k: "Disbursed", v: fmtL(disbursed), tint: "bg-green-50 text-green-800" },
     { k: "Pending vouchers", v: pending, tint: "bg-amber-50 text-amber-800" },
@@ -36,7 +49,7 @@ export default async function DashboardPage() {
       <header className="mb-6">
         <h1 className="text-2xl font-extrabold text-forest-dark">Dashboard</h1>
         <p className="text-sm text-black/50">
-          Welcome{profile?.full_name ? `, ${profile.full_name}` : ""} · Kawardha Forest Division
+          Welcome{session?.name ? `, ${session.name}` : ""} · Kawardha Forest Division
         </p>
       </header>
 
@@ -56,7 +69,7 @@ export default async function DashboardPage() {
         </div>
         {vouchers.length === 0 ? (
           <p className="py-6 text-center text-sm text-black/40">
-            No vouchers yet. Once the database is seeded, raised IX-59 vouchers appear here.
+            No vouchers yet. Raised IX-59 vouchers appear here.
           </p>
         ) : (
           <div className="divide-y divide-black/5">

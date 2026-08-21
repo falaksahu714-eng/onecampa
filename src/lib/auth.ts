@@ -1,38 +1,31 @@
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
-import type { Profile, Role } from "@/lib/types";
+import { SESSION_COOKIE, verifySession, type Session } from "@/lib/session";
+import type { Role } from "@/lib/types";
 
-/** Return the signed-in user's profile, or null if not authenticated. */
-export async function getProfile(): Promise<Profile | null> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return null;
-  const { data } = await supabase
-    .from("profiles")
-    .select("id, full_name, email, phone, role, division_id, range_id, is_active")
-    .eq("id", user.id)
-    .single();
-  return (data as Profile) ?? null;
+/** Current session from the signed cookie, or null. */
+export async function getSession(): Promise<Session | null> {
+  const store = await cookies();
+  const token = store.get(SESSION_COOKIE)?.value;
+  if (!token) return null;
+  return verifySession(token);
 }
 
-/** Require a signed-in, active profile; redirect to /login otherwise. */
-export async function requireProfile(): Promise<Profile> {
-  const profile = await getProfile();
-  if (!profile) redirect("/login");
-  if (!profile.is_active) redirect("/login?error=inactive");
-  return profile;
+/** Require a session; redirect to /login otherwise. */
+export async function requireSession(): Promise<Session> {
+  const s = await getSession();
+  if (!s) redirect("/login");
+  return s;
 }
 
-/** Require one of the given roles; redirect to the app home otherwise. */
-export async function requireRole(...roles: Role[]): Promise<Profile> {
-  const profile = await requireProfile();
-  if (!roles.includes(profile.role)) redirect("/finance/dashboard");
-  return profile;
+/** Require one of the given roles; bounce to the app home otherwise. */
+export async function requireRole(...roles: Role[]): Promise<Session> {
+  const s = await requireSession();
+  if (!roles.includes(s.role)) redirect("/finance/dashboard");
+  return s;
 }
 
-/** Mirrors katghora can(action) — permission gate for the approval chain. */
+/** Approval-chain permission gate (mirrors katghora can()). */
 export function can(role: Role, action: "raise" | "certify" | "pass" | "track"): boolean {
   if (role === "admin") return true;
   if (action === "raise") return role === "range_maker" || role === "dfo";
@@ -41,3 +34,6 @@ export function can(role: Role, action: "raise" | "certify" | "pass" | "track"):
   if (action === "track") return true;
   return false;
 }
+
+// back-compat alias used by the app layout
+export const requireProfile = requireSession;

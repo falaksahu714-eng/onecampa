@@ -1,54 +1,38 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { createServerClient } from "@supabase/ssr";
+import { SESSION_COOKIE, verifySession } from "@/lib/session";
 
-const PUBLIC_PREFIXES = ["/login", "/set-password", "/status", "/auth"];
+const PUBLIC_PREFIXES = ["/login", "/set-password", "/status", "/api/auth"];
 
 export async function middleware(request: NextRequest) {
-  let response = NextResponse.next({ request });
-
-  const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    {
-      cookies: {
-        getAll() {
-          return request.cookies.getAll();
-        },
-        setAll(cookiesToSet) {
-          cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
-          response = NextResponse.next({ request });
-          cookiesToSet.forEach(({ name, value, options }) =>
-            response.cookies.set(name, value, options)
-          );
-        },
-      },
-    }
-  );
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
   const path = request.nextUrl.pathname;
   const isPublic = PUBLIC_PREFIXES.some((p) => path === p || path.startsWith(p + "/"));
 
-  // Unauthenticated → force to /login (except public routes)
-  if (!user && !isPublic) {
+  const token = request.cookies.get(SESSION_COOKIE)?.value;
+  const session = token ? await verifySession(token) : null;
+
+  if (!session && !isPublic) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     url.searchParams.set("next", path);
     return NextResponse.redirect(url);
   }
 
-  // Signed-in user hitting /login → send to app home
-  if (user && (path === "/login" || path === "/")) {
+  if (session && (path === "/login" || path === "/")) {
     const url = request.nextUrl.clone();
     url.pathname = "/finance/dashboard";
     url.search = "";
     return NextResponse.redirect(url);
   }
 
-  return response;
+  // gate /admin to admins only
+  if (session && path.startsWith("/admin") && session.role !== "admin") {
+    const url = request.nextUrl.clone();
+    url.pathname = "/finance/dashboard";
+    url.search = "";
+    return NextResponse.redirect(url);
+  }
+
+  return NextResponse.next();
 }
 
 export const config = {

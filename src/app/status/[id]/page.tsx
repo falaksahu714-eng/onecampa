@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/server";
+import { db } from "@/lib/db";
 import { fmt, fmtL } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -11,11 +11,29 @@ const STEP = [
 
 export default async function StatusPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const supabase = await createClient();
+  const supabase = db();
   let v: any = null;
   try {
-    const { data } = await supabase.rpc("voucher_status", { p_id: id });
-    v = data;
+    const { data: row } = await supabase
+      .from("vouchers")
+      .select("challan_no,payee_name,head_of_service,range_id,total_amount,amount_words,status,return_remark,particulars,raised_at,certified_at,passed_at")
+      .eq("id", id)
+      .maybeSingle();
+    if (row) {
+      let range_name: string | null = null;
+      if (row.range_id) {
+        const { data: rng } = await supabase.from("ranges").select("name").eq("id", row.range_id).maybeSingle();
+        range_name = rng?.name ?? null;
+      }
+      // project only safe fields (never expose full particulars/contact)
+      v = {
+        ...row,
+        range_name,
+        particulars: Array.isArray(row.particulars)
+          ? row.particulars.map((p: any) => ({ desc: p.desc, qty: p.qty, amount: p.amount }))
+          : [],
+      };
+    }
   } catch {
     v = null;
   }
