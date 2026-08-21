@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { Button, Card, Badge, Modal, Field, Input, Select } from "@/components/ui";
 import { fmt, fmtL } from "@/lib/utils";
 import {
@@ -36,6 +37,7 @@ type Dialog =
   | null;
 
 export function ProjectsClient({ projects, canEdit }: { projects: ProjectNode[]; canEdit: boolean }) {
+  const router = useRouter();
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [dialog, setDialog] = useState<Dialog>(null);
   const [busy, setBusy] = useState(false);
@@ -49,15 +51,15 @@ export function ProjectsClient({ projects, canEdit }: { projects: ProjectNode[];
           .toLowerCase().includes(q.toLowerCase()))
     : projects;
 
-  async function submit(action: (fd: FormData) => Promise<void>, fd: FormData) {
+  async function submit(action: (fd: FormData) => Promise<{ ok: boolean; error?: string }>, fd: FormData) {
     setBusy(true);
-    try { await action(fd); setDialog(null); }
-    catch (e: any) { alert(e.message || "Failed"); }
+    try { const res = await action(fd); if (!res.ok) { alert(res.error || "Failed"); return; } setDialog(null); }
+    catch (e: any) { alert(e?.message || "Failed"); }
     finally { setBusy(false); }
   }
-  async function del(fn: (id: string) => Promise<void>, id: string, label: string) {
+  async function del(fn: (id: string) => Promise<{ ok: boolean; error?: string }>, id: string, label: string) {
     if (!confirm(`Delete ${label}? This cannot be undone.`)) return;
-    try { await fn(id); } catch (e: any) { alert(e.message || "Failed"); }
+    try { const res = await fn(id); if (!res.ok) alert(res.error || "Failed"); } catch (e: any) { alert(e?.message || "Failed"); }
   }
 
   return (
@@ -141,6 +143,8 @@ export function ProjectsClient({ projects, canEdit }: { projects: ProjectNode[];
                                   <td className="text-right font-semibold">{fmt(w.amount)}</td>
                                   {canEdit && (
                                     <td className="text-right whitespace-nowrap">
+                                      <button className="px-1" title="Generate voucher (IX-59) for this work"
+                                        onClick={() => router.push(`/finance/vouchers?p=${p.id}&s=${sp.id}&w=${w.id}`)}>🧾</button>
                                       <button className="px-1 text-forest" onClick={() => setDialog({ t: "work", projectId: p.id, subprojectId: sp.id, data: w })}>✎</button>
                                       <button className="px-1 text-red-500" onClick={() => del(deleteWork, w.id, "work")}>✕</button>
                                     </td>

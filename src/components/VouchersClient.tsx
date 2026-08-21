@@ -8,6 +8,8 @@ import type { Role, VoucherParticular } from "@/lib/types";
 import { raiseVoucher, editVoucher, certifyVoucher, passVoucher, returnVoucher } from "@/app/(app)/finance/vouchers/actions";
 
 export interface PickerProject { id: string; name: string; subprojects: { id: string; name: string; works: { id: string; name: string; amount: number }[] }[]; }
+interface RangeOpt { id: string; name: string; }
+interface Prefill { project_id: string; subproject_id: string | null; work_id: string | null; }
 interface Voucher {
   id: string; challan_no: string; status: string; payee_name: string; total_amount: number;
   project_name: string | null; head_of_service: string | null; range_id: string;
@@ -21,28 +23,32 @@ const FILTERS = ["all", "raised", "certified", "passed", "returned"] as const;
 const emptyRow = (): VoucherParticular => ({ sno: 0, desc: "", sor: "", qty: null, unit: "", rate: null, amount: 0 });
 
 export function VouchersClient({
-  vouchers, picker, role, rangeId, perms, siteUrl,
+  vouchers, picker, ranges, role, rangeId, perms, prefill,
 }: {
-  vouchers: Voucher[]; picker: PickerProject[]; role: Role; rangeId: string | null;
-  perms: { raise: boolean; certify: boolean; pass: boolean }; siteUrl: string;
+  vouchers: Voucher[]; picker: PickerProject[]; ranges: RangeOpt[]; role: Role; rangeId: string | null;
+  perms: { raise: boolean; certify: boolean; pass: boolean }; prefill: Prefill | null;
 }) {
   const router = useRouter();
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>("all");
   const [editing, setEditing] = useState<Voucher | null>(null);
-  const [showBuilder, setShowBuilder] = useState(false);
+  const [showBuilder, setShowBuilder] = useState(!!prefill && perms.raise);
   const [busy, setBusy] = useState(false);
 
   const list = filter === "all" ? vouchers : vouchers.filter((v) => v.status === filter);
 
-  async function run(fn: () => Promise<any>) {
+  async function run(fn: () => Promise<{ ok: boolean; error?: string }>) {
     setBusy(true);
-    try { await fn(); router.refresh(); }
-    catch (e: any) { alert(e.message || "Failed"); }
+    try { const res = await fn(); if (!res.ok) alert(res.error || "Failed"); else router.refresh(); }
+    catch (e: any) { alert(e?.message || "Failed"); }
     finally { setBusy(false); }
   }
 
   function openNew() { setEditing(null); setShowBuilder(true); }
   function openEdit(v: Voucher) { setEditing(v); setShowBuilder(true); }
+  function closeBuilder() {
+    setShowBuilder(false);
+    if (prefill) router.replace("/finance/vouchers"); // clear prefill params
+  }
 
   return (
     <div className="p-6">
@@ -58,7 +64,7 @@ export function VouchersClient({
         {FILTERS.map((f) => (
           <button key={f} onClick={() => setFilter(f)}
             className={`rounded-lg px-3 py-1.5 text-sm font-semibold capitalize ${filter === f ? "bg-forest text-white" : "bg-white text-black/60 hover:bg-forest-tint"}`}>
-            {f}{f !== "all" ? ` (${vouchers.filter((v) => v.status === f).length})` : ` (${vouchers.length})`}
+            {f} ({f === "all" ? vouchers.length : vouchers.filter((v) => v.status === f).length})
           </button>
         ))}
       </div>
@@ -89,9 +95,7 @@ export function VouchersClient({
                   <div className="text-[11px] text-black/40">{new Date(v.created_at).toLocaleDateString("en-IN")}</div>
                 </div>
                 <div className="flex flex-wrap gap-1">
-                  <a href={`/finance/vouchers/${v.id}/print`} target="_blank" rel="noreferrer">
-                    <Button size="sm" variant="outline">🖨 Print</Button>
-                  </a>
+                  <a href={`/finance/vouchers/${v.id}/print`} target="_blank" rel="noreferrer"><Button size="sm" variant="outline">🖨 Print</Button></a>
                   {canEdit && <Button size="sm" variant="ghost" onClick={() => openEdit(v)}>✎ Edit</Button>}
                   {canCertify && <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => certifyVoucher(v.id))}>✅ Certify</Button>}
                   {canPass && <Button size="sm" disabled={busy} onClick={() => run(() => passVoucher(v.id))}>💵 Pass</Button>}
@@ -108,32 +112,27 @@ export function VouchersClient({
       )}
 
       {showBuilder && (
-        <Builder
-          key={editing?.id ?? "new"}
-          picker={picker}
-          initial={editing}
-          onClose={() => setShowBuilder(false)}
-          onSaved={() => { setShowBuilder(false); router.refresh(); }}
-        />
+        <Builder key={editing?.id ?? "new"} picker={picker} ranges={ranges} needsRange={!rangeId}
+          initial={editing} prefill={editing ? null : prefill}
+          onClose={closeBuilder} onSaved={() => { closeBuilder(); router.refresh(); }} />
       )}
     </div>
   );
 }
 
 function Builder({
-  picker, initial, onClose, onSaved,
-}: { picker: PickerProject[]; initial: Voucher | null; onClose: () => void; onSaved: () => void; }) {
+  picker, ranges, needsRange, initial, prefill, onClose, onSaved,
+}: { picker: PickerProject[]; ranges: RangeOpt[]; needsRange: boolean; initial: Voucher | null; prefill: Prefill | null; onClose: () => void; onSaved: () => void; }) {
   const [payee, setPayee] = useState(initial?.payee_name ?? "");
   const [contact, setContact] = useState(initial?.payee_contact ?? "");
   const [head, setHead] = useState(initial?.head_of_service ?? "");
   const [from, setFrom] = useState(initial?.work_from ?? todayISO());
   const [to, setTo] = useState(initial?.work_to ?? todayISO());
-  const [projectId, setProjectId] = useState(initial?.project_id ?? "");
-  const [subId, setSubId] = useState(initial?.subproject_id ?? "");
-  const [workId, setWorkId] = useState(initial?.work_id ?? "");
-  const [rows, setRows] = useState<VoucherParticular[]>(
-    initial?.particulars?.length ? initial.particulars : [emptyRow()]
-  );
+  const [rangeSel, setRangeSel] = useState("");
+  const [projectId, setProjectId] = useState(initial?.project_id ?? prefill?.project_id ?? "");
+  const [subId, setSubId] = useState(initial?.subproject_id ?? prefill?.subproject_id ?? "");
+  const [workId, setWorkId] = useState(initial?.work_id ?? prefill?.work_id ?? "");
+  const [rows, setRows] = useState<VoucherParticular[]>(initial?.particulars?.length ? initial.particulars : [emptyRow()]);
   const [mandays, setMandays] = useState<string>(initial?.labour_mandays?.toString() ?? "");
   const [wage, setWage] = useState<string>(initial?.labour_rate?.toString() ?? "");
   const [busy, setBusy] = useState(false);
@@ -141,10 +140,7 @@ function Builder({
   const proj = picker.find((p) => p.id === projectId);
   const sub = proj?.subprojects.find((s) => s.id === subId);
   const labourAmount = (parseFloat(mandays) || 0) * (parseFloat(wage) || 0);
-  const total = useMemo(
-    () => rows.reduce((s, r) => s + (Number(r.amount) || 0), 0) + labourAmount,
-    [rows, labourAmount]
-  );
+  const total = useMemo(() => rows.reduce((s, r) => s + (Number(r.amount) || 0), 0) + labourAmount, [rows, labourAmount]);
 
   function setRow(i: number, patch: Partial<VoucherParticular>) {
     setRows((rs) => rs.map((r, idx) => {
@@ -157,22 +153,19 @@ function Builder({
 
   async function save() {
     if (!payee.trim()) { alert("Payee is required."); return; }
+    if (needsRange && !rangeSel) { alert("Please select a range for this voucher."); return; }
     setBusy(true);
-    const particulars = rows
-      .filter((r) => r.desc || r.amount)
-      .map((r, i) => ({ ...r, sno: i + 1, amount: Number(r.amount) || 0 }));
+    const particulars = rows.filter((r) => r.desc || r.amount).map((r, i) => ({ ...r, sno: i + 1, amount: Number(r.amount) || 0 }));
     const payload = {
       project_id: projectId || null, subproject_id: subId || null, work_id: workId || null,
       project_name: proj?.name ?? null, head_of_service: head || null,
       payee_name: payee, payee_contact: contact || null, work_from: from || null, work_to: to || null,
       particulars, labour_mandays: parseFloat(mandays) || null, labour_rate: parseFloat(wage) || null,
-      labour_amount: labourAmount || null,
+      labour_amount: labourAmount || null, range_id: needsRange ? rangeSel : null,
     };
-    try {
-      if (initial) await editVoucher(initial.id, payload);
-      else await raiseVoucher(payload);
-      onSaved();
-    } catch (e: any) { alert(e.message || "Failed"); setBusy(false); }
+    const res = initial ? await editVoucher(initial.id, payload) : await raiseVoucher(payload);
+    if (!res.ok) { alert(res.error); setBusy(false); return; }
+    onSaved();
   }
 
   return (
@@ -182,6 +175,14 @@ function Builder({
           <Field label="Paid to / Payee *"><Input value={payee} onChange={(e) => setPayee(e.target.value)} placeholder="e.g. Kuwar Singh" /></Field>
           <Field label="Contact / Aadhaar last-4"><Input value={contact} onChange={(e) => setContact(e.target.value)} /></Field>
         </div>
+        {needsRange && (
+          <Field label="Range * (you are division-level, choose the range)">
+            <Select value={rangeSel} onChange={(e) => setRangeSel(e.target.value)}>
+              <option value="">— select range —</option>
+              {ranges.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+            </Select>
+          </Field>
+        )}
         <div className="grid grid-cols-3 gap-3">
           <Field label="Head of Service"><Input value={head} onChange={(e) => setHead(e.target.value)} /></Field>
           <Field label="Work from"><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
