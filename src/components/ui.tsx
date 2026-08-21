@@ -38,6 +38,44 @@ export function Badge({ className, children }: { className?: string; children: R
   return <span className={cn("inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold", className)}>{children}</span>;
 }
 
+export function Modal({
+  open, onClose, title, children, wide,
+}: { open: boolean; onClose: () => void; title: string; children: React.ReactNode; wide?: boolean }) {
+  if (!open) return null;
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4" onClick={onClose}>
+      <div
+        className={cn("mt-10 w-full rounded-2xl bg-white shadow-xl", wide ? "max-w-2xl" : "max-w-md")}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between border-b border-black/5 px-5 py-3">
+          <h3 className="font-bold text-forest-dark">{title}</h3>
+          <button onClick={onClose} className="text-black/40 hover:text-black">✕</button>
+        </div>
+        <div className="p-5">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+export function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="block">
+      <span className="mb-1 block text-xs font-semibold text-black/60">{label}</span>
+      {children}
+    </label>
+  );
+}
+
+export function Select({ className, ...props }: React.SelectHTMLAttributes<HTMLSelectElement>) {
+  return (
+    <select
+      className={cn("w-full rounded-lg border border-black/10 bg-white px-3 py-2 text-sm outline-none focus:border-forest", className)}
+      {...props}
+    />
+  );
+}
+
 const STATUS_STYLES: Record<string, string> = {
   raised: "bg-amber-100 text-amber-800",
   certified: "bg-blue-100 text-blue-800",
