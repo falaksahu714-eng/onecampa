@@ -63,9 +63,21 @@ async function insertProjects(
   return { imported, workCount };
 }
 
+import { statSync } from "fs";
+import { basename, dirname } from "path";
+
 (async () => {
-  const folder = process.argv[2] || "/Users/vipinkumargautam/forest-dash/import";
-  const pdfs = readdirSync(folder).filter((f) => f.toLowerCase().endsWith(".pdf")).sort();
+  // arg is either a folder (process all PDFs) or one/more explicit .pdf paths (for parallel workers)
+  const args = process.argv.slice(2);
+  let folder: string, pdfs: string[];
+  if (args.length && args.every((a) => a.toLowerCase().endsWith(".pdf"))) {
+    folder = dirname(args[0]);
+    pdfs = args.map((a) => basename(a));
+  } else {
+    folder = args[0] || "/Users/vipinkumargautam/forest-dash/import";
+    if (statSync(folder).isFile()) { pdfs = [basename(folder)]; folder = dirname(folder); }
+    else pdfs = readdirSync(folder).filter((f) => f.toLowerCase().endsWith(".pdf")).sort();
+  }
   const { data: div } = await db.from("divisions").select("id").eq("code", "KWD").single();
   const { data: admin } = await db.from("users").select("id").eq("role", "admin").limit(1).maybeSingle();
   const { data: ranges } = await db.from("ranges").select("id,name").eq("division_id", div!.id);
