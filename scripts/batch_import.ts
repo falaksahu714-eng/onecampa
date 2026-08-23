@@ -30,12 +30,17 @@ async function insertProjects(
 ) {
   let imported = 0, workCount = 0;
   const stem = source.replace(/\.pdf$/i, "");
+  let idx = 0;
   for (const p of projects) {
     const base = (p.name || "").trim(); if (!base) continue;
-    // unique identifier = कक्ष क्रमांक (from PDF, else filename) + रकबा (area)
-    const comp = (p.compartment || "").trim() || stem;
-    const rakba = p.area_ha != null ? `${p.area_ha} हे` : "";
-    const idParts = [comp ? `कक्ष ${comp}` : "", rakba].filter(Boolean).join(" · ");
+    idx++;
+    // unique identifier = कक्ष क्रमांक + रकबा (area). Only use the कक्ष if the PDF
+    // actually stated one (never the filename); else fall back to रकबा / a serial.
+    const comp = (p.compartment || "").trim();
+    const usableComp = comp && comp.toLowerCase() !== stem.toLowerCase() && !/docscanner|whatsapp|\.pdf/i.test(comp);
+    const rakba = p.area_ha != null && p.area_ha > 0 ? `${p.area_ha} हे` : "";
+    const idParts = [usableComp ? `कक्ष ${comp}` : "", rakba].filter(Boolean).join(" · ")
+      || (projects.length > 1 ? `#${idx}` : "");
     const name = idParts ? `${base} — ${idParts}` : base;
     const rangeId = p.range ? rangeByName.get(p.range.trim()) ?? null : null;
     // dedup by the unique (name, source_pdf)
