@@ -1,9 +1,13 @@
 /** Server-side Gemini PDF → structured project extraction. */
 
 const EXTRACTION_PROMPT = `Extract the budget data from this Indian Forest Department coupe/project plan (ANR or CAMPA).
-IMPORTANT: the ENTIRE document is ONE single project — output EXACTLY ONE object in "projects".
-Inside it: each year (प्रथम/द्वितीय/… वर्ष, 2025-26 …) is a SUBPROJECT, and each budget table line-item is a WORK.
-Do NOT create a separate project per year or per work-row. Keep Hindi/English names as written.
+STRUCTURE RULES (follow exactly):
+- One PROJECT per coupe (distinct कक्ष क्रमांक / compartment). A single plan = ONE project.
+  If the document clearly contains SEVERAL different coupes (different कक्ष क्रमांक), output one project per coupe.
+- A SUBPROJECT is ONLY a fiscal-YEAR phase (प्रथम वर्ष 2025-26, द्वितीय वर्ष 2026-27, …). A single-year plan has ONE subproject.
+- A WORK is a budget table line-item (रोपण, निंदाई, सिंचाई, खाद क्रय, सुरक्षा, मजदूरी, फेंसिंग …).
+  Work line-items are ALWAYS "works" — NEVER put them as subprojects, and never make a project per line-item.
+Keep Hindi/English names as written.
 Amounts are absolute rupees (expand लाख). category ∈ labour|material|composite. kind ∈ anr|campa. Include every line item.
 Also read from the document header:
 - "compartment": the कक्ष क्रमांक / वनकक्ष / Coupe No. (e.g. "215", "RF 52")
