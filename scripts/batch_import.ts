@@ -67,14 +67,21 @@ import { statSync } from "fs";
 import { basename, dirname } from "path";
 
 (async () => {
-  // arg is either a folder (process all PDFs) or one/more explicit .pdf paths (for parallel workers)
-  const args = process.argv.slice(2);
+  // args: a folder (default), plus optional flags:
+  //   --shard=i/n   process only every n-th file (for parallel workers)
+  //   --all         also (re)process files already imported (default: skip them)
+  const raw = process.argv.slice(2);
+  const flags = raw.filter((a) => a.startsWith("--"));
+  const positional = raw.filter((a) => !a.startsWith("--"));
+  const shardFlag = flags.find((f) => f.startsWith("--shard="))?.split("=")[1];
+  const skipDone = !flags.includes("--all");
+
   let folder: string, pdfs: string[];
-  if (args.length && args.every((a) => a.toLowerCase().endsWith(".pdf"))) {
-    folder = dirname(args[0]);
-    pdfs = args.map((a) => basename(a));
+  if (positional.length && positional.every((a) => a.toLowerCase().endsWith(".pdf"))) {
+    folder = dirname(positional[0]);
+    pdfs = positional.map((a) => basename(a));
   } else {
-    folder = args[0] || "/Users/vipinkumargautam/forest-dash/import";
+    folder = positional[0] || "/Users/vipinkumargautam/forest-dash/import";
     if (statSync(folder).isFile()) { pdfs = [basename(folder)]; folder = dirname(folder); }
     else pdfs = readdirSync(folder).filter((f) => f.toLowerCase().endsWith(".pdf")).sort();
   }
@@ -82,7 +89,19 @@ import { basename, dirname } from "path";
   const { data: admin } = await db.from("users").select("id").eq("role", "admin").limit(1).maybeSingle();
   const { data: ranges } = await db.from("ranges").select("id,name").eq("division_id", div!.id);
   const rangeByName = new Map((ranges ?? []).map((r: any) => [r.name, r.id]));
-  console.log(`Importing ${pdfs.length} PDFs from ${folder}\n`);
+
+  // skip PDFs already imported (by source_pdf)
+  if (skipDone) {
+    const { data: done } = await db.from("projects").select("source_pdf");
+    const doneSet = new Set((done ?? []).map((d: any) => d.source_pdf));
+    pdfs = pdfs.filter((f) => !doneSet.has(f));
+  }
+  // shard for parallel workers: --shard=i/n → every n-th file
+  if (shardFlag) {
+    const [i, n] = shardFlag.split("/").map(Number);
+    pdfs = pdfs.filter((_, idx) => idx % n === i);
+  }
+  console.log(`Importing ${pdfs.length} PDFs from ${folder}${shardFlag ? ` (shard ${shardFlag})` : ""}\n`);
   let totProj = 0, totWork = 0;
   for (const f of pdfs) {
     console.log(`▸ ${f}`);
