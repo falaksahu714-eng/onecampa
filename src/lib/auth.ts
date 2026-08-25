@@ -37,3 +37,13 @@ export function can(role: Role, action: "raise" | "certify" | "pass" | "track"):
 
 // back-compat alias used by the app layout
 export const requireProfile = requireSession;
+
+/**
+ * The range_id a user is restricted to, or null if they see the whole division.
+ * Makers/Checkers are scoped to their own range; DFO/Admin see everything.
+ */
+export function scopeRange(session: Session | null): string | null {
+  if (!session) return null;
+  if (session.role === "range_maker" || session.role === "range_checker") return session.range_id;
+  return null;
+}

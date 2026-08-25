@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { getSession } from "@/lib/auth";
+import { getSession, scopeRange } from "@/lib/auth";
 import { TrackerClient, type TrackerProject } from "@/components/TrackerClient";
 
 export const dynamic = "force-dynamic";
@@ -8,13 +8,18 @@ export default async function TrackerPage() {
   const session = await getSession();
   const supabase = db();
   const divisionId = session?.division_id ?? "";
+  const rid = scopeRange(session); // range roles → own range only
 
-  const [{ data: projects }, { data: subprojects }, { data: works }, { data: tasks }, { data: statuses }] =
+  let projQ = supabase.from("projects").select("id,name").eq("division_id", divisionId).order("created_at");
+  if (rid) projQ = projQ.eq("range_id", rid);
+  const { data: projects } = await projQ;
+  const pids = (projects ?? []).map((p: any) => p.id);
+
+  const [{ data: subprojects }, { data: works }, { data: tasks }, { data: statuses }] =
     await Promise.all([
-      supabase.from("projects").select("id,name").eq("division_id", divisionId).order("created_at"),
-      supabase.from("subprojects").select("id,project_id,name").eq("division_id", divisionId),
-      supabase.from("works").select("id,subproject_id,project_id,name").eq("division_id", divisionId),
-      supabase.from("tracker_tasks").select("id,project_id,name").eq("division_id", divisionId),
+      pids.length ? supabase.from("subprojects").select("id,project_id,name").in("project_id", pids) : Promise.resolve({ data: [] as any[] }),
+      pids.length ? supabase.from("works").select("id,subproject_id,project_id,name").in("project_id", pids) : Promise.resolve({ data: [] as any[] }),
+      pids.length ? supabase.from("tracker_tasks").select("id,project_id,name").in("project_id", pids) : Promise.resolve({ data: [] as any[] }),
       supabase.from("tracker_status").select("work_key,status,percent,reason,updated_at").eq("division_id", divisionId),
     ]);
 

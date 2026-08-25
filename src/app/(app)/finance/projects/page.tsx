@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { getSession } from "@/lib/auth";
+import { getSession, scopeRange } from "@/lib/auth";
 import { ProjectsClient, type ProjectNode } from "@/components/ProjectsClient";
 
 export const dynamic = "force-dynamic";
@@ -9,13 +9,19 @@ export default async function ProjectsPage() {
   const supabase = db();
   const divisionId = session?.division_id ?? "";
 
-  const [{ data: projects }, { data: subprojects }, { data: works }, { data: pBud }, { data: spBud }, { data: ranges }] =
+  // range roles see only their own range; DFO/Admin see the whole division
+  const rid = scopeRange(session);
+  let projQ = supabase.from("projects").select("*").eq("division_id", divisionId).order("created_at", { ascending: true });
+  if (rid) projQ = projQ.eq("range_id", rid);
+  const { data: projects } = await projQ;
+  const pids = (projects ?? []).map((p: any) => p.id);
+
+  const [{ data: subprojects }, { data: works }, { data: pBud }, { data: spBud }, { data: ranges }] =
     await Promise.all([
-      supabase.from("projects").select("*").eq("division_id", divisionId).order("created_at", { ascending: true }),
-      supabase.from("subprojects").select("*").eq("division_id", divisionId).order("sort_order", { ascending: true }),
-      supabase.from("works").select("*").eq("division_id", divisionId).order("sort_order", { ascending: true }),
-      supabase.from("v_project_budget").select("*"),
-      supabase.from("v_subproject_budget").select("*"),
+      pids.length ? supabase.from("subprojects").select("*").in("project_id", pids).order("sort_order", { ascending: true }) : Promise.resolve({ data: [] as any[] }),
+      pids.length ? supabase.from("works").select("*").in("project_id", pids).order("sort_order", { ascending: true }) : Promise.resolve({ data: [] as any[] }),
+      pids.length ? supabase.from("v_project_budget").select("*").in("project_id", pids) : Promise.resolve({ data: [] as any[] }),
+      pids.length ? supabase.from("v_subproject_budget").select("*").in("project_id", pids) : Promise.resolve({ data: [] as any[] }),
       supabase.from("ranges").select("id,name").eq("division_id", divisionId),
     ]);
 

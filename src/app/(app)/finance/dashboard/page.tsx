@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { getSession } from "@/lib/auth";
+import { getSession, scopeRange } from "@/lib/auth";
 import { Card, StatusBadge } from "@/components/ui";
 import { fmtL } from "@/lib/utils";
 import Link from "next/link";
@@ -10,23 +10,29 @@ export default async function DashboardPage() {
   const session = await getSession();
   const supabase = db();
   const divisionId = session?.division_id ?? "";
+  const rid = scopeRange(session); // range roles → own range only
 
-  // scope everything to the signed-in user's division; tolerate an empty DB
+  // scope everything to the user's division (and range, if a range role)
   let projectCount = 0;
   let vouchers: any[] = [];
   let budget: { sanctioned: number; disbursed: number }[] = [];
   try {
-    const [pc, vs, bd] = await Promise.all([
-      supabase.from("projects").select("id", { count: "exact", head: true }).eq("division_id", divisionId),
-      supabase
-        .from("vouchers")
-        .select("id,status,total_amount,payee_name,challan_no,created_at")
-        .eq("division_id", divisionId)
-        .order("created_at", { ascending: false })
-        .limit(6),
-      supabase.from("v_project_budget").select("sanctioned,disbursed"),
+    let projQ = supabase.from("projects").select("id").eq("division_id", divisionId);
+    if (rid) projQ = projQ.eq("range_id", rid);
+    const { data: projRows } = await projQ;
+    const pids = (projRows ?? []).map((p: any) => p.id);
+    projectCount = pids.length;
+
+    let vouchQ = supabase.from("vouchers")
+      .select("id,status,total_amount,payee_name,challan_no,created_at")
+      .eq("division_id", divisionId).order("created_at", { ascending: false }).limit(6);
+    if (rid) vouchQ = vouchQ.eq("range_id", rid);
+
+    const [vs, bd] = await Promise.all([
+      vouchQ,
+      pids.length ? supabase.from("v_project_budget").select("sanctioned,disbursed").in("project_id", pids)
+                  : Promise.resolve({ data: [] as any[] }),
     ]);
-    projectCount = pc.count ?? 0;
     vouchers = vs.data ?? [];
     budget = (bd.data as any[]) ?? [];
   } catch {

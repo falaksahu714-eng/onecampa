@@ -32,6 +32,21 @@ async function withGuard(fn: (s: Session) => Promise<void>): Promise<ActionResul
   }
 }
 
+/** A Maker may only touch projects in their own range (DFO/Admin: any in division). */
+async function assertRange(s: Session, projectId: string | null) {
+  if (s.role !== "range_maker" || !projectId) return;
+  const { data } = await db().from("projects").select("range_id").eq("id", projectId).maybeSingle();
+  if (!data || data.range_id !== s.range_id) throw new Error("This project is outside your range.");
+}
+async function projectOfSub(id: string): Promise<string | null> {
+  const { data } = await db().from("subprojects").select("project_id").eq("id", id).maybeSingle();
+  return data?.project_id ?? null;
+}
+async function projectOfWork(id: string): Promise<string | null> {
+  const { data } = await db().from("works").select("project_id").eq("id", id).maybeSingle();
+  return data?.project_id ?? null;
+}
+
 // ---------- projects ----------
 export async function createProject(fd: FormData): Promise<ActionResult> {
   return withGuard(async (s) => {
@@ -49,8 +64,9 @@ export async function createProject(fd: FormData): Promise<ActionResult> {
 }
 
 export async function updateProject(fd: FormData): Promise<ActionResult> {
-  return withGuard(async () => {
+  return withGuard(async (s) => {
     const id = str(fd.get("id")); if (!id) throw new Error("Missing project id.");
+    await assertRange(s, id);
     const { error } = await db().from("projects").update({
       name: str(fd.get("name")), scheme: str(fd.get("scheme")), year: str(fd.get("year")),
       kind: (str(fd.get("kind")) as "anr" | "campa" | null) ?? null,
@@ -61,7 +77,8 @@ export async function updateProject(fd: FormData): Promise<ActionResult> {
 }
 
 export async function deleteProject(id: string): Promise<ActionResult> {
-  return withGuard(async () => {
+  return withGuard(async (s) => {
+    await assertRange(s, id);
     const { error } = await db().from("projects").delete().eq("id", id);
     if (error) throw new Error(error.message);
   });
@@ -72,6 +89,7 @@ export async function createSubproject(fd: FormData): Promise<ActionResult> {
   return withGuard(async (s) => {
     const project_id = str(fd.get("project_id")); const name = str(fd.get("name"));
     if (!project_id || !name) throw new Error("Subproject needs a project and a name.");
+    await assertRange(s, project_id);
     const { error } = await db().from("subprojects").insert({
       project_id, division_id: s.division_id, name,
       sanctioned: num(fd.get("sanctioned")), description: str(fd.get("description")),
@@ -81,8 +99,9 @@ export async function createSubproject(fd: FormData): Promise<ActionResult> {
 }
 
 export async function updateSubproject(fd: FormData): Promise<ActionResult> {
-  return withGuard(async () => {
+  return withGuard(async (s) => {
     const id = str(fd.get("id")); if (!id) throw new Error("Missing subproject id.");
+    await assertRange(s, await projectOfSub(id));
     const { error } = await db().from("subprojects").update({
       name: str(fd.get("name")), sanctioned: num(fd.get("sanctioned")), description: str(fd.get("description")),
     }).eq("id", id);
@@ -91,7 +110,8 @@ export async function updateSubproject(fd: FormData): Promise<ActionResult> {
 }
 
 export async function deleteSubproject(id: string): Promise<ActionResult> {
-  return withGuard(async () => {
+  return withGuard(async (s) => {
+    await assertRange(s, await projectOfSub(id));
     const { error } = await db().from("subprojects").delete().eq("id", id);
     if (error) throw new Error(error.message);
   });
@@ -102,6 +122,7 @@ export async function createWork(fd: FormData): Promise<ActionResult> {
   return withGuard(async (s) => {
     const subproject_id = str(fd.get("subproject_id")); const project_id = str(fd.get("project_id")); const name = str(fd.get("name"));
     if (!subproject_id || !project_id || !name) throw new Error("Work needs a subproject and a name.");
+    await assertRange(s, project_id);
     const { error } = await db().from("works").insert({
       subproject_id, project_id, division_id: s.division_id, name,
       category: (str(fd.get("category")) as "labour" | "material" | "composite") ?? "labour",
@@ -112,8 +133,9 @@ export async function createWork(fd: FormData): Promise<ActionResult> {
 }
 
 export async function updateWork(fd: FormData): Promise<ActionResult> {
-  return withGuard(async () => {
+  return withGuard(async (s) => {
     const id = str(fd.get("id")); if (!id) throw new Error("Missing work id.");
+    await assertRange(s, await projectOfWork(id));
     const { error } = await db().from("works").update({
       name: str(fd.get("name")),
       category: (str(fd.get("category")) as "labour" | "material" | "composite") ?? "labour",
@@ -124,7 +146,8 @@ export async function updateWork(fd: FormData): Promise<ActionResult> {
 }
 
 export async function deleteWork(id: string): Promise<ActionResult> {
-  return withGuard(async () => {
+  return withGuard(async (s) => {
+    await assertRange(s, await projectOfWork(id));
     const { error } = await db().from("works").delete().eq("id", id);
     if (error) throw new Error(error.message);
   });

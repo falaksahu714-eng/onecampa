@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { getSession, can } from "@/lib/auth";
+import { getSession, can, scopeRange } from "@/lib/auth";
 import { VouchersClient, type PickerProject } from "@/components/VouchersClient";
 
 export const dynamic = "force-dynamic";
@@ -10,11 +10,17 @@ export default async function VouchersPage({ searchParams }: { searchParams: Pro
   const supabase = db();
   const divisionId = session?.division_id ?? "";
 
-  const [{ data: vouchers }, { data: projects }, { data: subprojects }, { data: works }, { data: ranges }] = await Promise.all([
-    supabase.from("vouchers").select("*").eq("division_id", divisionId).order("created_at", { ascending: false }),
-    supabase.from("projects").select("id,name").eq("division_id", divisionId).order("name"),
-    supabase.from("subprojects").select("id,project_id,name").eq("division_id", divisionId),
-    supabase.from("works").select("id,subproject_id,name,amount").eq("division_id", divisionId),
+  const rid = scopeRange(session); // range roles → own range only
+  let vouchQ = supabase.from("vouchers").select("*").eq("division_id", divisionId).order("created_at", { ascending: false });
+  if (rid) vouchQ = vouchQ.eq("range_id", rid);
+  let projQ = supabase.from("projects").select("id,name").eq("division_id", divisionId).order("name");
+  if (rid) projQ = projQ.eq("range_id", rid);
+  const [{ data: vouchers }, { data: projects }] = await Promise.all([vouchQ, projQ]);
+  const pickIds = (projects ?? []).map((p: any) => p.id);
+
+  const [{ data: subprojects }, { data: works }, { data: ranges }] = await Promise.all([
+    pickIds.length ? supabase.from("subprojects").select("id,project_id,name").in("project_id", pickIds) : Promise.resolve({ data: [] as any[] }),
+    pickIds.length ? supabase.from("works").select("id,subproject_id,name,amount").in("project_id", pickIds) : Promise.resolve({ data: [] as any[] }),
     supabase.from("ranges").select("id,name").eq("division_id", divisionId).order("name"),
   ]);
 
