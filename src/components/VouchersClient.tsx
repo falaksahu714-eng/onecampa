@@ -74,7 +74,7 @@ export function VouchersClient({
       ) : (
         <div className="space-y-2">
           {list.map((v) => {
-            const canCertify = perms.certify && v.status === "raised" && (role !== "range_checker" || v.range_id === rangeId);
+            const canCertify = perms.certify && v.status === "raised";
             const canPass = perms.pass && v.status === "certified";
             const canReturn = (perms.certify || perms.pass) && (v.status === "raised" || v.status === "certified");
             const canEdit = perms.raise && v.status === "raised";

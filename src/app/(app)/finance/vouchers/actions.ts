@@ -2,10 +2,16 @@
 
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
-import { requireSession } from "@/lib/auth";
+import { requireSession, scopeRangeIds } from "@/lib/auth";
 import { rupeesWords } from "@/lib/utils";
 import type { Session } from "@/lib/session";
 import type { VoucherParticular } from "@/lib/types";
+
+/** true if the session may act on a voucher in this range (checker → sub-division). */
+async function rangeInScope(s: Session, rangeId: string): Promise<boolean> {
+  const ids = await scopeRangeIds(s);
+  return ids === null || ids.includes(rangeId);
+}
 
 export type ActionResult<T = undefined> = { ok: true; data?: T } | { ok: false; error: string };
 
@@ -99,8 +105,8 @@ export async function certifyVoucher(id: string): Promise<ActionResult> {
   if (!v) return { ok: false, error: "Voucher not found." };
   if (outOfScope(s, v)) return { ok: false, error: "Out of scope." };
   if (v.status !== "raised") return { ok: false, error: "Only a raised voucher can be certified." };
-  if (!(s.role === "admin" || s.role === "dfo" || (s.role === "range_checker" && v.range_id === s.range_id)))
-    return { ok: false, error: "You cannot certify this voucher." };
+  const certOk = (s.role === "admin" || s.role === "dfo" || s.role === "range_checker") && await rangeInScope(s, v.range_id);
+  if (!certOk) return { ok: false, error: "You cannot certify this voucher." };
   const { error } = await db().from("vouchers").update({
     status: "certified", certified_by: s.sub, certified_at: new Date().toISOString(), return_remark: null,
   }).eq("id", id);
@@ -131,8 +137,8 @@ export async function returnVoucher(id: string, remark: string): Promise<ActionR
   const v = await loadVoucher(id);
   if (!v) return { ok: false, error: "Voucher not found." };
   if (outOfScope(s, v)) return { ok: false, error: "Out of scope." };
-  if (!(s.role === "admin" || s.role === "dfo" || (s.role === "range_checker" && v.range_id === s.range_id)))
-    return { ok: false, error: "You cannot return this voucher." };
+  const retOk = (s.role === "admin" || s.role === "dfo" || s.role === "range_checker") && await rangeInScope(s, v.range_id);
+  if (!retOk) return { ok: false, error: "You cannot return this voucher." };
   const { error } = await db().from("vouchers").update({
     status: "raised", return_remark: remark || "Returned for correction",
     certified_by: null, certified_at: null, passed_by: null, passed_at: null,

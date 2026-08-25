@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { getSession, scopeRange } from "@/lib/auth";
+import { getSession, scopeRangeIds } from "@/lib/auth";
 import { ProjectsClient, type ProjectNode } from "@/components/ProjectsClient";
 
 export const dynamic = "force-dynamic";
@@ -10,9 +10,9 @@ export default async function ProjectsPage() {
   const divisionId = session?.division_id ?? "";
 
   // range roles see only their own range; DFO/Admin see the whole division
-  const rid = scopeRange(session);
+  const rids = await scopeRangeIds(session);
   let projQ = supabase.from("projects").select("*").eq("division_id", divisionId).order("created_at", { ascending: true });
-  if (rid) projQ = projQ.eq("range_id", rid);
+  if (rids) projQ = projQ.in("range_id", rids);
   const { data: projects } = await projQ;
   const pids = (projects ?? []).map((p: any) => p.id);
 

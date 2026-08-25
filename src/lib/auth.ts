@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { SESSION_COOKIE, verifySession, type Session } from "@/lib/session";
+import { db } from "@/lib/db";
 import type { Role } from "@/lib/types";
 
 /** Current session from the signed cookie, or null. */
@@ -39,11 +40,23 @@ export function can(role: Role, action: "raise" | "certify" | "pass" | "track"):
 export const requireProfile = requireSession;
 
 /**
- * The range_id a user is restricted to, or null if they see the whole division.
- * Makers/Checkers are scoped to their own range; DFO/Admin see everything.
+ * The set of range_ids a user may access, or null = the whole division.
+ * - DFO / Admin        → null (all ranges)
+ * - Maker (RFO)        → their single range
+ * - Checker (SDO)      → ALL ranges in their sub-division (an SDO oversees 2-3 ranges)
  */
-export function scopeRange(session: Session | null): string | null {
-  if (!session) return null;
-  if (session.role === "range_maker" || session.role === "range_checker") return session.range_id;
-  return null;
+export async function scopeRangeIds(session: Session | null): Promise<string[] | null> {
+  if (!session) return [];
+  if (session.role === "admin" || session.role === "dfo") return null;
+  if (session.role === "range_maker") return session.range_id ? [session.range_id] : [];
+  // range_checker → sub-division's ranges
+  if (session.role === "range_checker") {
+    if (!session.range_id) return [];
+    const supabase = db();
+    const { data: r } = await supabase.from("ranges").select("sub_division_id").eq("id", session.range_id).maybeSingle();
+    if (!r?.sub_division_id) return [session.range_id];
+    const { data: rs } = await supabase.from("ranges").select("id").eq("sub_division_id", r.sub_division_id);
+    return (rs ?? []).map((x: any) => x.id);
+  }
+  return [];
 }

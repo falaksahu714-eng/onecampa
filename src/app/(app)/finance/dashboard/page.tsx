@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { getSession, scopeRange } from "@/lib/auth";
+import { getSession, scopeRangeIds } from "@/lib/auth";
 import { Card, StatusBadge } from "@/components/ui";
 import { fmtL } from "@/lib/utils";
 import Link from "next/link";
@@ -10,7 +10,7 @@ export default async function DashboardPage() {
   const session = await getSession();
   const supabase = db();
   const divisionId = session?.division_id ?? "";
-  const rid = scopeRange(session); // range roles → own range only
+  const rids = await scopeRangeIds(session); // range roles → own range(s)
 
   // scope everything to the user's division (and range, if a range role)
   let projectCount = 0;
@@ -18,7 +18,7 @@ export default async function DashboardPage() {
   let budget: { sanctioned: number; disbursed: number }[] = [];
   try {
     let projQ = supabase.from("projects").select("id").eq("division_id", divisionId);
-    if (rid) projQ = projQ.eq("range_id", rid);
+    if (rids) projQ = projQ.in("range_id", rids);
     const { data: projRows } = await projQ;
     const pids = (projRows ?? []).map((p: any) => p.id);
     projectCount = pids.length;
@@ -26,7 +26,7 @@ export default async function DashboardPage() {
     let vouchQ = supabase.from("vouchers")
       .select("id,status,total_amount,payee_name,challan_no,created_at")
       .eq("division_id", divisionId).order("created_at", { ascending: false }).limit(6);
-    if (rid) vouchQ = vouchQ.eq("range_id", rid);
+    if (rids) vouchQ = vouchQ.in("range_id", rids);
 
     const [vs, bd] = await Promise.all([
       vouchQ,
