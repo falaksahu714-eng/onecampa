@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
-import { requireSession, scopeRangeIds } from "@/lib/auth";
+import { requireSession, scopeRangeIds, activeDivisionId, requireActiveDivision } from "@/lib/auth";
 import { rupeesWords } from "@/lib/utils";
 import type { Session } from "@/lib/session";
 import type { VoucherParticular } from "@/lib/types";
@@ -23,7 +23,9 @@ async function loadVoucher(id: string) {
   const { data } = await db().from("vouchers").select("*").eq("id", id).single();
   return data;
 }
-function outOfScope(s: Session, v: { division_id: string }) {
+/** A voucher is out of scope unless it belongs to the caller's operative division. */
+async function outOfScope(s: Session, v: { division_id: string }): Promise<boolean> {
+  if (s.role === "super_admin") return v.division_id !== (await activeDivisionId(s));
   return s.role !== "admin" && v.division_id !== s.division_id;
 }
 
@@ -38,16 +40,20 @@ export interface VoucherPayload {
 // ---------- RAISE ----------
 export async function raiseVoucher(payload: VoucherPayload): Promise<ActionResult<string>> {
   const s = await requireSession();
-  if (!(s.role === "range_maker" || s.role === "dfo" || s.role === "admin"))
+  if (!(s.role === "range_maker" || s.role === "dfo" || s.role === "admin" || s.role === "super_admin"))
     return { ok: false, error: "You cannot raise vouchers." };
   if (!payload.payee_name?.trim()) return { ok: false, error: "Payee is required." };
+
+  let activeDiv: string;
+  try { activeDiv = await requireActiveDivision(s); }
+  catch { return { ok: false, error: "No active division selected." }; }
 
   const range_id = s.role === "range_maker" ? s.range_id : (payload.range_id ?? s.range_id);
   if (!range_id) return { ok: false, error: "Select a range for this voucher." };
   const year = (payload.work_from || new Date().toISOString()).slice(0, 4);
 
   const supabase = db();
-  const { data: divRow } = await supabase.from("divisions").select("code").eq("id", s.division_id).maybeSingle();
+  const { data: divRow } = await supabase.from("divisions").select("code").eq("id", activeDiv).maybeSingle();
   const prefix = `VCH-${(divRow?.code || "DIV").toUpperCase()}-${year}-`;
   const { data: last } = await supabase.from("vouchers").select("challan_no").like("challan_no", `${prefix}%`)
     .order("challan_no", { ascending: false }).limit(1);
@@ -55,7 +61,7 @@ export async function raiseVoucher(payload: VoucherPayload): Promise<ActionResul
 
   const total = computeTotal(payload.particulars || [], payload.labour_amount || 0);
   const base = {
-    division_id: s.division_id, range_id,
+    division_id: activeDiv, range_id,
     project_id: payload.project_id || null, subproject_id: payload.subproject_id || null, work_id: payload.work_id || null,
     project_name: payload.project_name || null, head_of_service: payload.head_of_service || null,
     payee_name: payload.payee_name.trim(), payee_contact: payload.payee_contact || null,
@@ -80,7 +86,7 @@ export async function editVoucher(id: string, payload: VoucherPayload): Promise<
   const s = await requireSession();
   const v = await loadVoucher(id);
   if (!v) return { ok: false, error: "Voucher not found." };
-  if (outOfScope(s, v)) return { ok: false, error: "Out of scope." };
+  if (await outOfScope(s, v)) return { ok: false, error: "Out of scope." };
   if (v.status !== "raised") return { ok: false, error: "Only a raised voucher can be edited." };
   if (s.role === "range_maker" && v.range_id !== s.range_id) return { ok: false, error: "Not your range." };
   const total = computeTotal(payload.particulars || [], payload.labour_amount || 0);
@@ -103,9 +109,9 @@ export async function certifyVoucher(id: string): Promise<ActionResult> {
   const s = await requireSession();
   const v = await loadVoucher(id);
   if (!v) return { ok: false, error: "Voucher not found." };
-  if (outOfScope(s, v)) return { ok: false, error: "Out of scope." };
+  if (await outOfScope(s, v)) return { ok: false, error: "Out of scope." };
   if (v.status !== "raised") return { ok: false, error: "Only a raised voucher can be certified." };
-  const certOk = (s.role === "admin" || s.role === "dfo" || s.role === "range_checker") && await rangeInScope(s, v.range_id);
+  const certOk = (s.role === "super_admin" || s.role === "admin" || s.role === "dfo" || s.role === "range_checker") && await rangeInScope(s, v.range_id);
   if (!certOk) return { ok: false, error: "You cannot certify this voucher." };
   const { error } = await db().from("vouchers").update({
     status: "certified", certified_by: s.sub, certified_at: new Date().toISOString(), return_remark: null,
@@ -120,9 +126,9 @@ export async function passVoucher(id: string): Promise<ActionResult> {
   const s = await requireSession();
   const v = await loadVoucher(id);
   if (!v) return { ok: false, error: "Voucher not found." };
-  if (outOfScope(s, v)) return { ok: false, error: "Out of scope." };
+  if (await outOfScope(s, v)) return { ok: false, error: "Out of scope." };
   if (v.status !== "certified") return { ok: false, error: "Only a certified voucher can be passed." };
-  if (!(s.role === "admin" || s.role === "dfo")) return { ok: false, error: "Only the DFO can pass & disburse." };
+  if (!(s.role === "super_admin" || s.role === "admin" || s.role === "dfo")) return { ok: false, error: "Only the DFO can pass & disburse." };
   const { error } = await db().from("vouchers").update({
     status: "passed", passed_by: s.sub, passed_at: new Date().toISOString(),
   }).eq("id", id);
@@ -136,8 +142,8 @@ export async function returnVoucher(id: string, remark: string): Promise<ActionR
   const s = await requireSession();
   const v = await loadVoucher(id);
   if (!v) return { ok: false, error: "Voucher not found." };
-  if (outOfScope(s, v)) return { ok: false, error: "Out of scope." };
-  const retOk = (s.role === "admin" || s.role === "dfo" || s.role === "range_checker") && await rangeInScope(s, v.range_id);
+  if (await outOfScope(s, v)) return { ok: false, error: "Out of scope." };
+  const retOk = (s.role === "super_admin" || s.role === "admin" || s.role === "dfo" || s.role === "range_checker") && await rangeInScope(s, v.range_id);
   if (!retOk) return { ok: false, error: "You cannot return this voucher." };
   const { error } = await db().from("vouchers").update({
     status: "raised", return_remark: remark || "Returned for correction",

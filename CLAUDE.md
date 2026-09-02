@@ -5,7 +5,8 @@ Production rebuild of the old single-file `katghora.html` demo (which lives at
 
 ## Stack
 - **Next.js 16** (App Router, TS, Turbopack) + **Tailwind 4** + custom UI (`src/components/ui.tsx`)
-- **Supabase** (Postgres) project `vknemthgkkbseucxgmyc`, schema **`forest`**
+- **Supabase** (Postgres) project `fvdhmqukkhbfawmtilme`, schema **`forest`**
+  (migrated 2026-09-02 from old `vknemthgkkbseucxgmyc`, which remains intact as a fallback)
 - **Custom auth** — NOT Supabase Auth. Self-contained `forest.users` table (bcrypt),
   JWT cookie sessions (`jose`), all authorization enforced server-side via the
   service-role client (`src/lib/db.ts`). RLS is deny-by-default; the app is the only path.

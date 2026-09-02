@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { getSession, scopeRangeIds } from "@/lib/auth";
+import { getSession, scopeRangeIds, activeDivisionId } from "@/lib/auth";
 import { ProjectsClient, type ProjectNode } from "@/components/ProjectsClient";
 
 export const dynamic = "force-dynamic";
@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 export default async function ProjectsPage() {
   const session = await getSession();
   const supabase = db();
-  const divisionId = session?.division_id ?? "";
+  const divisionId = (await activeDivisionId(session)) ?? "";
 
   // range roles see only their own range; DFO/Admin see the whole division
   const rids = await scopeRangeIds(session);

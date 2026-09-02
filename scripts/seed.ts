@@ -1,9 +1,10 @@
 /**
- * Seed Kawardha Forest Division: org tree (division → sub-divisions → ranges)
- * and 20 officers into forest.users (Maker/Checker per FDMS Checker-Maker.pdf).
+ * Seed a Forest Division: org tree (division → sub-divisions → ranges) and its officers
+ * into forest.users. Also ensures the global super-admin exists.
  *
  * Requires SUPABASE_SERVICE_ROLE_KEY. Idempotent (safe to re-run).
- *   pnpm seed
+ *   pnpm seed                 # default division (Kawardha, KWD)
+ *   pnpm seed --division=SUR  # Surajpur
  */
 import { createClient } from "@supabase/supabase-js";
 import bcrypt from "bcryptjs";
@@ -21,8 +22,21 @@ if (!serviceKey) {
 }
 const db = createClient(url, serviceKey, { db: { schema: SCHEMA }, auth: { persistSession: false } });
 
-// ---- org tree (Division Jankari.pdf) ----
-const ORG = {
+type OfficerRole = "admin" | "dfo" | "range_maker" | "range_checker";
+interface Officer { full_name: string; email: string; login_email?: string; phone: string; role: OfficerRole; range?: string; }
+interface DivisionConfig {
+  division: { name: string; name_hi: string; code: string };
+  subDivisions: { name: string; ranges: string[] }[];
+  officers: Officer[];
+}
+
+// ---- Global super-admin (division_id = null; can onboard/oversee every division) ----
+const SUPER_ADMINS: { full_name: string; email: string; phone?: string }[] = [
+  { full_name: "Super Admin", email: "superadmin@forestfinance.in" },
+];
+
+// ---- Kawardha (Division Jankari.pdf + Cheker Maker.pdf) ----
+const KAWARDHA: DivisionConfig = {
   division: { name: "Kawardha Division", name_hi: "कवर्धा वनमंडल", code: "KWD" },
   subDivisions: [
     { name: "Sub Division Kawardha", ranges: ["Kawardha Range", "Taregaon Range"] },
@@ -30,48 +44,85 @@ const ORG = {
     { name: "Sub Division Pandariya", ranges: ["East Pandriya Range", "West Pandriya Range"] },
     { name: "Sub Division Bhoramdeo Sanctuary Kawardha", ranges: ["Bho. Sanctuary Kawardha", "Bho. Sanctuary Chilpi"] },
   ],
+  officers: [
+    { full_name: "Praful Chandel", email: "pchandel111@gmail.com", phone: "7898283400", role: "admin" },
+    { full_name: "Nikhil Agrawal", email: "dfokabirdham@gmail.com", phone: "7587013300", role: "dfo" },
+    { full_name: "Debati Korram", email: "devbatikorram380@gmail.com", phone: "7647995377", role: "range_maker", range: "Kawardha Range" },
+    { full_name: "Viplov Borkar", email: "ro.kawardha@gmail.com", phone: "9981426667", role: "range_checker", range: "Kawardha Range" },
+    { full_name: "Rajpal Dhurve", email: "kwdrajpaldhurwe@gmail.com", phone: "9179127123", role: "range_maker", range: "Taregaon Range" },
+    { full_name: "Ashok Kumar Jhariya", email: "taregaonrfo@gmail.com", phone: "7987943708", role: "range_checker", range: "Taregaon Range" },
+    { full_name: "Vikash Panday", email: "rfo.slohara@gmail.com", phone: "8770325834", role: "range_maker", range: "S.Lohara Range" },
+    { full_name: "Akash Yadav", email: "rfo.slohara@gmail.com", login_email: "rfo.slohara+checker@gmail.com", phone: "7974810880", role: "range_checker", range: "S.Lohara Range" },
+    { full_name: "Indrapal Dhurve", email: "indrapaldhurve5@gmail.com", phone: "9685321118", role: "range_maker", range: "Khara Range" },
+    { full_name: "Gajendra Kumar", email: "rokhara9@gmail.com", phone: "7987431047", role: "range_checker", range: "Khara Range" },
+    { full_name: "Ashok Kumar Patel", email: "ashokpatel125787@gmail.com", phone: "7000161717", role: "range_maker", range: "Rengakhar Range" },
+    { full_name: "Laxmikant Banjara", email: "ranger.rengakhar@gmail.com", phone: "8109712128", role: "range_checker", range: "Rengakhar Range" },
+    { full_name: "Rameshwer Loyal", email: "srameshwar58@gmail.com", phone: "8878365298", role: "range_maker", range: "West Pandriya Range" },
+    { full_name: "Mahendra Kumar Joshi", email: "pandariyasdo@gmail.com", phone: "9685476224", role: "range_checker", range: "West Pandriya Range" },
+    { full_name: "Santosh Sharma", email: "santoshsharmapandaria@gmail.com", phone: "9981977702", role: "range_maker", range: "East Pandriya Range" },
+    { full_name: "Pallvi Gangber", email: "pallavigangber234@gmail.com", phone: "7000170032", role: "range_checker", range: "East Pandriya Range" },
+    { full_name: "Kumar Pal", email: "kumarnawagarh@gmail.com", phone: "8461086931", role: "range_maker", range: "Bho. Sanctuary Kawardha" },
+    { full_name: "Kishor Kumar Sahu", email: "kforkishor@yahoo.com", phone: "7000030662", role: "range_checker", range: "Bho. Sanctuary Kawardha" },
+    { full_name: "Vijendra Rahagdale", email: "vijjugolupatle@gmail.com", phone: "8319654538", role: "range_maker", range: "Bho. Sanctuary Chilpi" },
+    { full_name: "Lal Singh Markam", email: "rochilphi0123@gmail.com", phone: "7587313381", role: "range_checker", range: "Bho. Sanctuary Chilpi" },
+  ],
 };
 
-type OfficerRole = "admin" | "dfo" | "range_maker" | "range_checker";
-interface Officer { full_name: string; email: string; login_email?: string; phone: string; role: OfficerRole; range?: string; }
+// ---- Surajpur (Surajpur Division Compartment Details.pdf + FDMS Maker/Checker sheet) ----
+// NOTE: officer emails below are OCR'd from a scan and are placeholders. Replace with the
+// verified list before relying on them for login (the org tree can be seeded independently).
+const SURAJPUR: DivisionConfig = {
+  division: { name: "Surajpur Division", name_hi: "सूरजपुर वनमंडल", code: "SUR" },
+  subDivisions: [
+    { name: "Sub Division Surajpur", ranges: ["Surajpur", "Ramanujnagar", "Kudargarh"] },
+    { name: "Sub Division Odagi", ranges: ["Biharpur"] },
+    { name: "Sub Division Pratappur", ranges: ["Ghui", "Pratappur"] },
+  ],
+  officers: [
+    // Division level
+    { full_name: "Vipul Agrawal", email: "dfosurajpur@gmail.com", phone: "7070991556", role: "dfo" },
+    // Range level — EMAILS PENDING VERIFICATION (do not enable logins until confirmed)
+    // { full_name: "Mahendra Prasad", email: "TODO", phone: "7970276818", role: "range_maker", range: "Surajpur" },
+    // { full_name: "Umesh Kumar Vastrakar", email: "TODO", phone: "9993382596", role: "range_checker", range: "Surajpur" },
+    // { full_name: "Kripa Shankar Pandey", email: "TODO", phone: "7879912654", role: "range_maker", range: "Ramanujnagar" },
+    // { full_name: "Pooja Yadav", email: "TODO", phone: "7415216097", role: "range_checker", range: "Ramanujnagar" },
+    // { full_name: "Surendra Singh", email: "TODO", phone: "9131423855", role: "range_maker", range: "Kudargarh" },
+    // { full_name: "Vikash Gupta", email: "TODO", phone: "7828332251", role: "range_checker", range: "Kudargarh" },
+    // { full_name: "Vipin Kumar Napit", email: "TODO", phone: "9171341121", role: "range_maker", range: "Biharpur" },
+    // { full_name: "Mevalal Patel", email: "TODO", phone: "9340091481", role: "range_checker", range: "Biharpur" },
+    // { full_name: "Parmeshwar Singh Paikra", email: "TODO", phone: "7354692216", role: "range_maker", range: "Ghui" },
+    // { full_name: "Vijay Kumar Tiwari", email: "TODO", phone: "7987282016", role: "range_checker", range: "Ghui" },
+    // { full_name: "Mithlesh Kumar Jaiswal", email: "TODO", phone: "9691550218", role: "range_maker", range: "Pratappur" },
+    // { full_name: "Uttam Kumar Mishra", email: "TODO", phone: "6260813292", role: "range_checker", range: "Pratappur" },
+  ],
+};
 
-// ---- officers (Cheker Maker.pdf). login_email dedupes clashing gmail via +tag ----
-const OFFICERS: Officer[] = [
-  { full_name: "Praful Chandel", email: "pchandel111@gmail.com", phone: "7898283400", role: "admin" },      // Division Maker → system operator
-  { full_name: "Nikhil Agrawal", email: "dfokabirdham@gmail.com", phone: "7587013300", role: "dfo" },        // Division Checker → DFO
-  { full_name: "Debati Korram", email: "devbatikorram380@gmail.com", phone: "7647995377", role: "range_maker", range: "Kawardha Range" },
-  { full_name: "Viplov Borkar", email: "ro.kawardha@gmail.com", phone: "9981426667", role: "range_checker", range: "Kawardha Range" },
-  { full_name: "Rajpal Dhurve", email: "kwdrajpaldhurwe@gmail.com", phone: "9179127123", role: "range_maker", range: "Taregaon Range" },
-  { full_name: "Ashok Kumar Jhariya", email: "taregaonrfo@gmail.com", phone: "7987943708", role: "range_checker", range: "Taregaon Range" },
-  { full_name: "Vikash Panday", email: "rfo.slohara@gmail.com", phone: "8770325834", role: "range_maker", range: "S.Lohara Range" },
-  { full_name: "Akash Yadav", email: "rfo.slohara@gmail.com", login_email: "rfo.slohara+checker@gmail.com", phone: "7974810880", role: "range_checker", range: "S.Lohara Range" },
-  { full_name: "Indrapal Dhurve", email: "indrapaldhurve5@gmail.com", phone: "9685321118", role: "range_maker", range: "Khara Range" },
-  { full_name: "Gajendra Kumar", email: "rokhara9@gmail.com", phone: "7987431047", role: "range_checker", range: "Khara Range" },
-  { full_name: "Ashok Kumar Patel", email: "ashokpatel125787@gmail.com", phone: "7000161717", role: "range_maker", range: "Rengakhar Range" },
-  { full_name: "Laxmikant Banjara", email: "ranger.rengakhar@gmail.com", phone: "8109712128", role: "range_checker", range: "Rengakhar Range" },
-  { full_name: "Rameshwer Loyal", email: "srameshwar58@gmail.com", phone: "8878365298", role: "range_maker", range: "West Pandriya Range" },
-  { full_name: "Mahendra Kumar Joshi", email: "pandariyasdo@gmail.com", phone: "9685476224", role: "range_checker", range: "West Pandriya Range" },
-  { full_name: "Santosh Sharma", email: "santoshsharmapandaria@gmail.com", phone: "9981977702", role: "range_maker", range: "East Pandriya Range" },
-  { full_name: "Pallvi Gangber", email: "pallavigangber234@gmail.com", phone: "7000170032", role: "range_checker", range: "East Pandriya Range" },
-  { full_name: "Kumar Pal", email: "kumarnawagarh@gmail.com", phone: "8461086931", role: "range_maker", range: "Bho. Sanctuary Kawardha" },
-  { full_name: "Kishor Kumar Sahu", email: "kforkishor@yahoo.com", phone: "7000030662", role: "range_checker", range: "Bho. Sanctuary Kawardha" },
-  { full_name: "Vijendra Rahagdale", email: "vijjugolupatle@gmail.com", phone: "8319654538", role: "range_maker", range: "Bho. Sanctuary Chilpi" },
-  { full_name: "Lal Singh Markam", email: "rochilphi0123@gmail.com", phone: "7587313381", role: "range_checker", range: "Bho. Sanctuary Chilpi" },
-];
+const CONFIGS: Record<string, DivisionConfig> = { KWD: KAWARDHA, SUR: SURAJPUR };
 
-async function upsertOrg() {
-  const { data: div, error } = await db.from("divisions").upsert({ ...ORG.division }, { onConflict: "code" }).select().single();
+function pickConfig(): DivisionConfig {
+  const arg = process.argv.find((a) => a.startsWith("--division="));
+  const code = (arg ? arg.split("=")[1] : "KWD").toUpperCase();
+  const cfg = CONFIGS[code];
+  if (!cfg) {
+    console.error(`✗ Unknown division "${code}". Known: ${Object.keys(CONFIGS).join(", ")}`);
+    process.exit(1);
+  }
+  return cfg;
+}
+
+async function upsertOrg(cfg: DivisionConfig) {
+  const { data: div, error } = await db.from("divisions").upsert({ ...cfg.division }, { onConflict: "code" }).select().single();
   if (error || !div) throw new Error("division upsert failed: " + error?.message);
   console.log("✓ division", div.name);
 
   const rangeIdByName: Record<string, string> = {};
-  for (const sd of ORG.subDivisions) {
+  for (const sd of cfg.subDivisions) {
     let { data: sub } = await db.from("sub_divisions").select("id").eq("division_id", div.id).eq("name", sd.name).maybeSingle();
     if (!sub) ({ data: sub } = await db.from("sub_divisions").insert({ division_id: div.id, name: sd.name }).select("id").single());
     for (const rn of sd.ranges) {
       let { data: rng } = await db.from("ranges").select("id").eq("sub_division_id", sub!.id).eq("name", rn).maybeSingle();
       if (!rng) {
-        const code = rn.replace(/ Range$/, "").replace(/[^A-Za-z]/g, "").slice(0, 6).toUpperCase();
+        const code = rn.replace(/ Range$/, "").replace(/[^A-Za-z0-9]/g, "").slice(0, 6).toUpperCase();
         ({ data: rng } = await db.from("ranges").insert({ sub_division_id: sub!.id, division_id: div.id, name: rn, code }).select("id").single());
       }
       rangeIdByName[rn] = rng!.id;
@@ -81,15 +132,13 @@ async function upsertOrg() {
   return { divisionId: div.id, rangeIdByName };
 }
 
-async function seedOfficers(divisionId: string, rangeIdByName: Record<string, string>) {
+async function seedOfficers(divisionId: string, rangeIdByName: Record<string, string>, officers: Officer[]) {
+  if (!officers.length) { console.log("· no officers configured for this division (skipping)"); return; }
   const hash = await bcrypt.hash(TEMP_PASSWORD, 10);
-  for (const o of OFFICERS) {
+  for (const o of officers) {
     const loginEmail = (o.login_email || o.email).toLowerCase();
     const row = {
-      full_name: o.full_name,
-      email: loginEmail,
-      phone: o.phone,
-      role: o.role,
+      full_name: o.full_name, email: loginEmail, phone: o.phone, role: o.role,
       division_id: divisionId,
       range_id: o.range ? rangeIdByName[o.range] ?? null : null,
     };
@@ -105,10 +154,31 @@ async function seedOfficers(divisionId: string, rangeIdByName: Record<string, st
   }
 }
 
+async function seedSuperAdmins() {
+  const hash = await bcrypt.hash(TEMP_PASSWORD, 10);
+  for (const sa of SUPER_ADMINS) {
+    const email = sa.email.toLowerCase();
+    const { data: existing } = await db.from("users").select("id").eq("email", email).maybeSingle();
+    if (existing) {
+      await db.from("users").update({ full_name: sa.full_name, role: "super_admin", division_id: null, range_id: null }).eq("id", existing.id);
+      console.log("· updated super-admin", email);
+    } else {
+      const { error } = await db.from("users").insert({
+        full_name: sa.full_name, email, phone: sa.phone ?? null, role: "super_admin",
+        division_id: null, range_id: null, password_hash: hash, must_change_password: true, is_active: true,
+      });
+      if (error) { console.warn("✗ super-admin", email, error.message); continue; }
+      console.log("✓ created super-admin", email);
+    }
+  }
+}
+
 (async () => {
-  console.log("Seeding Kawardha …");
-  const { divisionId, rangeIdByName } = await upsertOrg();
-  await seedOfficers(divisionId, rangeIdByName);
-  console.log(`\nDone. Temp password for all seeded officers: ${TEMP_PASSWORD}`);
-  console.log("Officers must change it on first login.");
+  const cfg = pickConfig();
+  console.log(`Seeding ${cfg.division.name} (${cfg.division.code}) …`);
+  await seedSuperAdmins();
+  const { divisionId, rangeIdByName } = await upsertOrg(cfg);
+  await seedOfficers(divisionId, rangeIdByName, cfg.officers);
+  console.log(`\nDone. Temp password for all seeded accounts: ${TEMP_PASSWORD}`);
+  console.log("They must change it on first login.");
 })();

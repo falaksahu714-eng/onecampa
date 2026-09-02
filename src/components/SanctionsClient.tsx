@@ -22,7 +22,12 @@ const DEFAULT_CONDITIONS = [
   "कार्य स्थल की फोटोग्राफ (जियो-टैग सहित) संधारित की जावे।",
 ];
 
-export function SanctionsClient({ records, canEdit }: { records: SanctionRecord[]; canEdit: boolean }) {
+export function SanctionsClient({ records, canEdit, officeTitleDefault, signDesignationDefault }: {
+  records: SanctionRecord[];
+  canEdit: boolean;
+  officeTitleDefault: string;
+  signDesignationDefault: string;
+}) {
   const router = useRouter();
   const [editing, setEditing] = useState<SanctionRecord | null>(null);
   const [showBuilder, setShowBuilder] = useState(false);
@@ -68,6 +73,7 @@ export function SanctionsClient({ records, canEdit }: { records: SanctionRecord[
 
       {showBuilder && (
         <Builder key={editing?.id ?? "new"} initial={editing}
+          officeTitleDefault={officeTitleDefault} signDesignationDefault={signDesignationDefault}
           onClose={() => setShowBuilder(false)}
           onSaved={() => { setShowBuilder(false); router.refresh(); }} />
       )}
@@ -75,16 +81,19 @@ export function SanctionsClient({ records, canEdit }: { records: SanctionRecord[
   );
 }
 
-function Builder({ initial, onClose, onSaved }: { initial: SanctionRecord | null; onClose: () => void; onSaved: () => void }) {
+function Builder({ initial, onClose, onSaved, officeTitleDefault, signDesignationDefault }: {
+  initial: SanctionRecord | null; onClose: () => void; onSaved: () => void;
+  officeTitleDefault: string; signDesignationDefault: string;
+}) {
   const [f, setF] = useState({
     letter_no: initial?.letter_no ?? "", place: initial?.place ?? "", date: initial?.date ?? "",
     ceo_letter_no: initial?.ceo_letter_no ?? "", ceo_date: initial?.ceo_date ?? "",
     apo_year: initial?.apo_year ?? "2025-26", scheme: initial?.scheme ?? "",
     dfo_order_no: initial?.dfo_order_no ?? "", dfo_order_date: initial?.dfo_order_date ?? "",
     head_line: initial?.head_line ?? "", subhead_line: initial?.subhead_line ?? "",
-    office_title: initial?.office?.title ?? "कार्यालय वनमण्डलाधिकारी, कवर्धा",
+    office_title: initial?.office?.title ?? officeTitleDefault,
     office_addr: initial?.office?.address ?? "", sign_name: initial?.sign?.name ?? "",
-    sign_desig: initial?.sign?.designation ?? "वनमण्डलाधिकारी, कवर्धा",
+    sign_desig: initial?.sign?.designation ?? signDesignationDefault,
   });
   const [rows, setRows] = useState<SanctionRowInput[]>(
     initial?.rows?.length ? initial.rows.map((r) => ({ project: r.project ?? "", work_desc: r.work_desc ?? "", site: r.site ?? "", area_ha: r.area_ha, amount_lakh: r.amount_lakh }))

@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import bcrypt from "bcryptjs";
 import { db } from "@/lib/db";
 import { signSession, SESSION_COOKIE, cookieOptions } from "@/lib/session";
+import { ACTIVE_DIVISION_COOKIE } from "@/lib/auth";
 
 export interface LoginState { error?: string }
 
@@ -36,5 +37,7 @@ export async function login(_prev: LoginState, formData: FormData): Promise<Logi
   });
   const store = await cookies();
   store.set(SESSION_COOKIE, token, cookieOptions);
+  // A super_admin always starts at the division picker — drop any stale selection.
+  store.delete(ACTIVE_DIVISION_COOKIE);
   return {};
 }

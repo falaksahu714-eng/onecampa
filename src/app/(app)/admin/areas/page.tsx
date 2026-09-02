@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { requireRole } from "@/lib/auth";
+import { requireRole, activeDivisionId } from "@/lib/auth";
 import { AreasClient, type RangeNode } from "@/components/AreasClient";
 
 export const dynamic = "force-dynamic";
@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 export default async function AreasPage() {
   const admin = await requireRole("admin");
   const supabase = db();
-  const divisionId = admin.division_id ?? "";
+  const divisionId = (await activeDivisionId(admin)) ?? "";
 
   const [{ data: subs }, { data: ranges }, { data: beats }, { data: circles }, { data: comps }] = await Promise.all([
     supabase.from("sub_divisions").select("id,name").eq("division_id", divisionId).order("name"),

@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import bcrypt from "bcryptjs";
 import { db } from "@/lib/db";
-import { requireRole } from "@/lib/auth";
+import { requireRole, requireActiveDivision } from "@/lib/auth";
 import type { Role } from "@/lib/types";
 
 const DEFAULT_TEMP = "Forest@2026";
@@ -34,9 +34,10 @@ export async function createUser(fd: FormData) {
   const tempPw = str(fd.get("password")) || DEFAULT_TEMP;
   const password_hash = await bcrypt.hash(tempPw, 10);
 
+  if (role === "super_admin") throw new Error("Super-admins cannot be created here.");
   const { error } = await db().from("users").insert({
     full_name, email, phone: str(fd.get("phone")),
-    role, division_id: admin.division_id, range_id,
+    role, division_id: await requireActiveDivision(admin), range_id,
     password_hash, must_change_password: true, is_active: true,
   });
   if (error) {
@@ -47,7 +48,8 @@ export async function createUser(fd: FormData) {
 }
 
 export async function updateUser(fd: FormData) {
-  await requireRole("admin");
+  const admin = await requireRole("admin");
+  const divisionId = await requireActiveDivision(admin);
   const id = str(fd.get("id"));
   if (!id) throw new Error("Missing user id.");
   const role = roleOf(fd.get("role"));
@@ -57,24 +59,26 @@ export async function updateUser(fd: FormData) {
   const { error } = await db().from("users").update({
     full_name: str(fd.get("full_name")), phone: str(fd.get("phone")),
     role, range_id, is_active: fd.get("is_active") === "on",
-  }).eq("id", id);
+  }).eq("id", id).eq("division_id", divisionId);
   if (error) throw new Error(error.message);
   revalidatePath("/admin/users");
 }
 
 export async function setActive(id: string, active: boolean) {
-  await requireRole("admin");
-  const { error } = await db().from("users").update({ is_active: active }).eq("id", id);
+  const admin = await requireRole("admin");
+  const divisionId = await requireActiveDivision(admin);
+  const { error } = await db().from("users").update({ is_active: active }).eq("id", id).eq("division_id", divisionId);
   if (error) throw new Error(error.message);
   revalidatePath("/admin/users");
 }
 
 export async function resetPassword(id: string, tempPw?: string) {
-  await requireRole("admin");
+  const admin = await requireRole("admin");
+  const divisionId = await requireActiveDivision(admin);
   const pw = (tempPw && tempPw.trim()) || DEFAULT_TEMP;
   const password_hash = await bcrypt.hash(pw, 10);
   const { error } = await db().from("users")
-    .update({ password_hash, must_change_password: true }).eq("id", id);
+    .update({ password_hash, must_change_password: true }).eq("id", id).eq("division_id", divisionId);
   if (error) throw new Error(error.message);
   revalidatePath("/admin/users");
   return pw;

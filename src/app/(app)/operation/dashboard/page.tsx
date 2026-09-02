@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
-import { getSession } from "@/lib/auth";
+import { getSession, activeDivisionId } from "@/lib/auth";
+import { getDivision } from "@/lib/division";
 import { Card, Badge } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
@@ -12,7 +13,8 @@ const STATUS_STYLE: Record<string, string> = {
 export default async function OpsDashboardPage() {
   const session = await getSession();
   const supabase = db();
-  const divisionId = session?.division_id ?? "";
+  const divisionId = (await activeDivisionId(session)) ?? "";
+  const division = await getDivision(divisionId);
 
   const [{ count: totalWorks }, { data: statuses }] = await Promise.all([
     supabase.from("works").select("id", { count: "exact", head: true }).eq("division_id", divisionId),
@@ -40,7 +42,7 @@ export default async function OpsDashboardPage() {
     <div className="p-6">
       <header className="mb-6">
         <h1 className="text-2xl font-extrabold text-forest-dark">Ops Dashboard</h1>
-        <p className="text-sm text-black/50">Work execution across Kawardha Division</p>
+        <p className="text-sm text-black/50">Work execution across {division?.name ?? "the division"}</p>
       </header>
 
       <div className="mb-6 grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-6">

@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { getSession, can, scopeRangeIds } from "@/lib/auth";
+import { getSession, can, scopeRangeIds, activeDivisionId } from "@/lib/auth";
 import { VouchersClient, type PickerProject } from "@/components/VouchersClient";
 
 export const dynamic = "force-dynamic";
@@ -8,7 +8,7 @@ export default async function VouchersPage({ searchParams }: { searchParams: Pro
   const sp = await searchParams;
   const session = await getSession();
   const supabase = db();
-  const divisionId = session?.division_id ?? "";
+  const divisionId = (await activeDivisionId(session)) ?? "";
 
   const rids = await scopeRangeIds(session); // range roles → own range(s)
   let vouchQ = supabase.from("vouchers").select("*").eq("division_id", divisionId).order("created_at", { ascending: false });

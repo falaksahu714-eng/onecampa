@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
-import { requireSession } from "@/lib/auth";
+import { requireSession, requireActiveDivision } from "@/lib/auth";
 
 export interface SanctionRowInput { project?: string; work_desc?: string; site?: string; area_ha?: number | null; amount_lakh?: number | null; }
 export interface SanctionInput {
@@ -23,9 +23,10 @@ async function guardDfo() {
 
 export async function saveSanction(input: SanctionInput) {
   const s = await guardDfo();
+  const divisionId = await requireActiveDivision(s);
   const supabase = db();
   const letter = {
-    division_id: s.division_id, range_id: s.range_id,
+    division_id: divisionId, range_id: s.range_id,
     letter_no: input.letter_no || null, place: input.place || null, date: input.date || null,
     ceo_letter_no: input.ceo_letter_no || null, ceo_date: input.ceo_date || null,
     apo_year: input.apo_year || null, scheme: input.scheme || null,
@@ -38,7 +39,7 @@ export async function saveSanction(input: SanctionInput) {
 
   let sanctionId = input.id;
   if (sanctionId) {
-    const { error } = await supabase.from("sanction_letters").update(letter).eq("id", sanctionId);
+    const { error } = await supabase.from("sanction_letters").update(letter).eq("id", sanctionId).eq("division_id", divisionId);
     if (error) throw new Error(error.message);
     await supabase.from("sanction_rows").delete().eq("sanction_id", sanctionId);
   } else {
@@ -60,8 +61,8 @@ export async function saveSanction(input: SanctionInput) {
 }
 
 export async function deleteSanction(id: string) {
-  await guardDfo();
-  const { error } = await db().from("sanction_letters").delete().eq("id", id);
+  const s = await guardDfo();
+  const { error } = await db().from("sanction_letters").delete().eq("id", id).eq("division_id", await requireActiveDivision(s));
   if (error) throw new Error(error.message);
   revalidatePath("/finance/sanctions");
 }

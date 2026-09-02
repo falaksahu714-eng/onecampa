@@ -1,6 +1,7 @@
 import QRCode from "qrcode";
 import { db } from "@/lib/db";
-import { requireSession } from "@/lib/auth";
+import { requireSession, activeDivisionId } from "@/lib/auth";
+import { getDivision, forestDivisionLabel } from "@/lib/division";
 import { fmt } from "@/lib/utils";
 import { PrintButton } from "@/components/PrintButton";
 import type { VoucherParticular } from "@/lib/types";
@@ -19,10 +20,17 @@ export default async function VoucherPrintPage({ params }: { params: Promise<{ i
   const supabase = db();
 
   const { data: v } = await supabase.from("vouchers").select("*").eq("id", id).maybeSingle();
-  if (!v || (session.role !== "admin" && v.division_id !== session.division_id)) {
+  const inScope = !v ? false
+    : session.role === "admin" ? true
+    : session.role === "super_admin" ? v.division_id === (await activeDivisionId(session))
+    : v.division_id === session.division_id;
+  if (!inScope) {
     return <div className="p-10 text-center text-black/50">Voucher not found or out of scope.</div>;
   }
-  const { data: rng } = await supabase.from("ranges").select("name").eq("id", v.range_id).maybeSingle();
+  const [{ data: rng }, division] = await Promise.all([
+    supabase.from("ranges").select("name").eq("id", v.range_id).maybeSingle(),
+    getDivision(v.division_id),
+  ]);
   const [raisedBy, certifiedBy, passedBy] = await Promise.all([
     nameOf(supabase, v.raised_by), nameOf(supabase, v.certified_by), nameOf(supabase, v.passed_by),
   ]);
@@ -37,7 +45,7 @@ export default async function VoucherPrintPage({ params }: { params: Promise<{ i
       <div className="print-sheet mx-auto max-w-[800px] bg-white p-10 text-[13px] text-black shadow" style={{ fontFamily: "serif" }}>
         <div className="text-center">
           <div className="text-lg font-bold">Form IX-59 · मजदूरी भुगतान पत्रक (Voucher)</div>
-          <div className="text-sm">Kawardha Forest Division · {rng?.name ?? ""}</div>
+          <div className="text-sm">{forestDivisionLabel(division)} · {rng?.name ?? ""}</div>
         </div>
         <hr className="my-3 border-black/40" />
 

@@ -1,9 +1,10 @@
 /**
- * Load the 402 Kawardha compartments (वनकक्ष) from the Division Details PDF
- * into forest.compartments (creating beats + circles), using Gemini to parse
- * the Krutidev-encoded PDF into structured data.
+ * Load a division's compartments (वनकक्ष) from its Division-Details PDF into
+ * forest.compartments (creating beats + circles), using Gemini to parse the
+ * Krutidev/scanned PDF into structured data.
  *
- *   pnpm tsx scripts/load_compartments.ts "/path/to/Didision Datils.pdf"
+ *   pnpm tsx scripts/load_compartments.ts --division=KWD "/path/to/Didision Datils.pdf"
+ *   pnpm tsx scripts/load_compartments.ts --division=SUR "/path/to/Surajpur Division Compartment Details.pdf"
  */
 import { createClient } from "@supabase/supabase-js";
 import { readFileSync } from "fs";
@@ -15,16 +16,31 @@ const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPAB
 const KEY = process.env.GEMINI_API_KEY!;
 const MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
 
-const TARGET_RANGES = ["Kawardha Range", "Taregaon Range", "S.Lohara Range", "Rengakhar Range", "Khara Range", "East Pandriya Range", "West Pandriya Range"];
+interface DivPromptCfg { heading: string; ranges: string[]; hindiMap: string; defaultPdf?: string }
+const DIVISIONS: Record<string, DivPromptCfg> = {
+  KWD: {
+    heading: "Kawardha Division",
+    ranges: ["Kawardha Range", "Taregaon Range", "S.Lohara Range", "Rengakhar Range", "Khara Range", "East Pandriya Range", "West Pandriya Range"],
+    hindiMap: "कवर्धा→Kawardha Range, तरेगांव→Taregaon Range, सहसपुर लोहारा/स.लोहारा→S.Lohara Range, रेंगाखार→Rengakhar Range, खारा→Khara Range, पंडरिया पूर्व→East Pandriya Range, पंडरिया पश्चिम→West Pandriya Range",
+    defaultPdf: "/Users/vipinkumargautam/forest-dash/Didision Datils.pdf",
+  },
+  SUR: {
+    heading: "Surajpur Division",
+    ranges: ["Surajpur", "Ramanujnagar", "Kudargarh", "Biharpur", "Ghui", "Pratappur"],
+    hindiMap: "सूरजपुर→Surajpur, रामानुजनगर→Ramanujnagar, कुदरगढ़/कुदरगढ→Kudargarh, बिहारपुर→Biharpur, घुई→Ghui, प्रतापपुर→Pratappur",
+    defaultPdf: "/Users/vipinkumargautam/Downloads/Surajpur Division Compartment Details.pdf",
+  },
+};
 
-const PROMPT = `This is a Chhattisgarh Forest Department compartment list (वनकक्ष) for Kawardha Division.
-Columns: उप वनमंडल (sub-division) | परिक्षेत्र (range) | उप परिक्षेत्र (beat) | परिसर (circle) | RF/PF/OA | वनकक्ष (compartment number).
+function buildPrompt(cfg: DivPromptCfg): string {
+  return `This is a Chhattisgarh Forest Department compartment list (वनकक्ष) for ${cfg.heading}.
+Columns (order may vary): उपवनमंडल/उप वनमंडल (sub-division) | परिक्षेत्र (range) | सहायक परिक्षेत्र/उप परिक्षेत्र (beat) | परिसर (circle) | RF/PF/OA | कक्ष क्रमांक/वनकक्ष (compartment number).
 Extract EVERY row. For "range", normalize the परिक्षेत्र to EXACTLY one of:
-${TARGET_RANGES.join(", ")}
-(कवर्धा→Kawardha Range, तरेगांव→Taregaon Range, सहसपुर लोहारा/स.लोहारा→S.Lohara Range, रेंगाखार→Rengakhar Range,
-खारा→Khara Range, पंडरिया पूर्व→East Pandriya Range, पंडरिया पश्चिम→West Pandriya Range).
+${cfg.ranges.join(", ")}
+(${cfg.hindiMap}).
 For beat/circle transliterate the Hindi to readable English (or leave blank if unclear).
-ctype is one of RF, PF, OA. number is the वनकक्ष value as text (e.g. "47", "312", "OA/01").`;
+ctype is one of RF, PF, OA. number is the कक्ष क्रमांक value as text exactly as written (e.g. "47", "312", "P 240", "465", "OA/01").`;
+}
 
 const SCHEMA = {
   type: "OBJECT",
@@ -41,9 +57,9 @@ const SCHEMA = {
   required: ["compartments"],
 };
 
-async function gemini(base64: string) {
+async function gemini(base64: string, prompt: string) {
   const body = {
-    contents: [{ parts: [{ text: PROMPT }, { inline_data: { mime_type: "application/pdf", data: base64 } }] }],
+    contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: "application/pdf", data: base64 } }] }],
     generationConfig: { responseMimeType: "application/json", responseSchema: SCHEMA, temperature: 0 },
   };
   const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${KEY}`, {
@@ -55,13 +71,20 @@ async function gemini(base64: string) {
 }
 
 (async () => {
-  const pdfPath = process.argv[2] || "/Users/vipinkumargautam/forest-dash/Didision Datils.pdf";
-  console.log("Parsing", pdfPath, "with Gemini…");
+  const divArg = process.argv.find((a) => a.startsWith("--division="));
+  const code = (divArg ? divArg.split("=")[1] : "KWD").toUpperCase();
+  const cfg = DIVISIONS[code];
+  if (!cfg) { console.error(`✗ Unknown division "${code}". Known: ${Object.keys(DIVISIONS).join(", ")}`); process.exit(1); }
+  const pdfPath = process.argv.slice(2).find((a) => !a.startsWith("--")) || cfg.defaultPdf;
+  if (!pdfPath) { console.error("✗ No PDF path given."); process.exit(1); }
+
+  console.log(`Parsing ${pdfPath} for ${cfg.heading} (${code}) with Gemini…`);
   const b64 = readFileSync(pdfPath).toString("base64");
-  const { compartments } = await gemini(b64);
+  const { compartments } = await gemini(b64, buildPrompt(cfg));
   console.log("Gemini returned", compartments.length, "compartments");
 
-  const { data: div } = await db.from("divisions").select("id").eq("code", "KWD").single();
+  const { data: div } = await db.from("divisions").select("id").eq("code", code).single();
+  if (!div) { console.error(`✗ Division ${code} not found — run "pnpm seed --division=${code}" first.`); process.exit(1); }
   const { data: ranges } = await db.from("ranges").select("id,name").eq("division_id", div!.id);
   const rangeId = new Map((ranges ?? []).map((r: any) => [r.name, r.id]));
 

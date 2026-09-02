@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
-import { getSession, scopeRangeIds } from "@/lib/auth";
+import { getSession, scopeRangeIds, activeDivisionId } from "@/lib/auth";
+import { getDivision, forestDivisionLabel } from "@/lib/division";
 import { Card, StatusBadge } from "@/components/ui";
 import { fmtL } from "@/lib/utils";
 import Link from "next/link";
@@ -9,7 +10,8 @@ export const dynamic = "force-dynamic";
 export default async function DashboardPage() {
   const session = await getSession();
   const supabase = db();
-  const divisionId = session?.division_id ?? "";
+  const divisionId = (await activeDivisionId(session)) ?? "";
+  const division = await getDivision(divisionId);
   const rids = await scopeRangeIds(session); // range roles → own range(s)
 
   // scope everything to the user's division (and range, if a range role)
@@ -55,7 +57,7 @@ export default async function DashboardPage() {
       <header className="mb-6">
         <h1 className="text-2xl font-extrabold text-forest-dark">Dashboard</h1>
         <p className="text-sm text-black/50">
-          Welcome{session?.name ? `, ${session.name}` : ""} · Kawardha Forest Division
+          Welcome{session?.name ? `, ${session.name}` : ""} · {forestDivisionLabel(division)}
         </p>
       </header>
 

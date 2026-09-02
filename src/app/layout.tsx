@@ -13,8 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Forest Finance — Kawardha",
-  description: "CAMPA / IX-59 voucher & sanction system · Kawardha Forest Division",
+  title: "Forest Finance",
+  description: "CAMPA / IX-59 voucher & sanction system for Chhattisgarh Forest Divisions",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

@@ -32,7 +32,7 @@ function LoginForm() {
         <div className="grid h-11 w-11 place-items-center rounded-xl bg-forest text-2xl">🌿</div>
         <div>
           <div className="text-lg font-extrabold text-forest-dark">Forest Finance</div>
-          <div className="text-xs text-black/50">Kawardha Forest Division</div>
+          <div className="text-xs text-black/50">Chhattisgarh Forest Department</div>
         </div>
       </div>
       <form action={action} className="space-y-3">

@@ -24,15 +24,18 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  // gate /admin to admins only
-  if (session && path.startsWith("/admin") && session.role !== "admin") {
+  // gate /admin to admins (and the global super_admin)
+  if (session && path.startsWith("/admin") && session.role !== "admin" && session.role !== "super_admin") {
     const url = request.nextUrl.clone();
     url.pathname = "/finance/dashboard";
     url.search = "";
     return NextResponse.redirect(url);
   }
 
-  return NextResponse.next();
+  // expose the current path to server components (used by the (app) layout's division guard)
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set("x-pathname", path);
+  return NextResponse.next({ request: { headers: requestHeaders } });
 }
 
 export const config = {

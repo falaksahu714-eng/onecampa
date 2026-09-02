@@ -14,10 +14,10 @@ export interface UserRow {
 }
 
 const ROLE_LABEL: Record<Role, string> = {
-  admin: "Admin", dfo: "DFO", range_maker: "Maker (RFO)", range_checker: "Checker (SDO)",
+  super_admin: "Super Admin", admin: "Admin", dfo: "DFO", range_maker: "Maker (RFO)", range_checker: "Checker (SDO)",
 };
 const ROLE_STYLE: Record<Role, string> = {
-  admin: "bg-forest-tint text-forest-dark", dfo: "bg-amber-100 text-amber-800",
+  super_admin: "bg-forest-dark text-white", admin: "bg-forest-tint text-forest-dark", dfo: "bg-amber-100 text-amber-800",
   range_maker: "bg-blue-100 text-blue-800", range_checker: "bg-purple-100 text-purple-800",
 };
 

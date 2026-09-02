@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { getSession, scopeRangeIds } from "@/lib/auth";
+import { getSession, scopeRangeIds, activeDivisionId } from "@/lib/auth";
 import { TrackerClient, type TrackerProject } from "@/components/TrackerClient";
 
 export const dynamic = "force-dynamic";
@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 export default async function TrackerPage() {
   const session = await getSession();
   const supabase = db();
-  const divisionId = session?.division_id ?? "";
+  const divisionId = (await activeDivisionId(session)) ?? "";
   const rids = await scopeRangeIds(session); // range roles → own range(s)
 
   let projQ = supabase.from("projects").select("id,name").eq("division_id", divisionId).order("created_at");

@@ -5,9 +5,10 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import type { Session } from "@/lib/session";
+import { switchDivision } from "@/app/(app)/actions";
 
 const ROLE_LABEL: Record<string, string> = {
-  admin: "Admin", dfo: "DFO", range_maker: "Maker (RFO)", range_checker: "Checker (SDO)",
+  super_admin: "Super Admin", admin: "Admin", dfo: "DFO", range_maker: "Maker (RFO)", range_checker: "Checker (SDO)",
 };
 
 const FINANCE = [
@@ -26,14 +27,30 @@ const ADMIN = [
   { href: "/admin/areas", label: "Areas", icon: "🗺️" },
   { href: "/admin/sor", label: "SOR Rates", icon: "📋" },
 ];
+const SUPER_ADMIN_EXTRA = [
+  { href: "/admin/divisions", label: "Divisions", icon: "🏢" },
+];
 
 const KEY = "ff_sidebar_collapsed";
 
-export function Sidebar({ session }: { session: Session }) {
+export function Sidebar({ session, divisionName, divisions, activeDivisionId }: {
+  session: Session;
+  divisionName: string | null;
+  divisions: { id: string; name: string; code: string | null }[];
+  activeDivisionId: string | null;
+}) {
   const pathname = usePathname();
   const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);
   const [ready, setReady] = useState(false);
+  const isSuper = session.role === "super_admin";
+
+  async function onSwitchDivision(e: React.ChangeEvent<HTMLSelectElement>) {
+    const id = e.target.value;
+    if (!id) return;
+    await switchDivision(id);
+    router.refresh();
+  }
 
   useEffect(() => {
     setCollapsed(localStorage.getItem(KEY) === "1");
@@ -83,7 +100,7 @@ export function Sidebar({ session }: { session: Session }) {
         {!collapsed && (
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm font-extrabold">Forest Finance</div>
-            <div className="truncate text-[10px] text-white/50">Kawardha Division</div>
+            <div className="truncate text-[10px] text-white/50">{divisionName ?? (isSuper ? "Select a division" : "")}</div>
           </div>
         )}
         <button onClick={toggle} title={collapsed ? "Expand" : "Collapse"}
@@ -107,10 +124,31 @@ export function Sidebar({ session }: { session: Session }) {
         )}
       </div>
 
+      {/* super-admin division switcher */}
+      {isSuper && !collapsed && (
+        <div className="mb-4">
+          <div className="mb-1 px-3 text-[10px] font-bold uppercase tracking-wider text-white/40">Division</div>
+          <select
+            value={activeDivisionId ?? ""}
+            onChange={onSwitchDivision}
+            className="w-full rounded-lg bg-white/10 px-2 py-2 text-sm text-white outline-none focus:bg-white/15"
+          >
+            <option value="" disabled className="text-black">Select a division…</option>
+            {divisions.map((d) => (
+              <option key={d.id} value={d.id} className="text-black">
+                {d.name}{d.code ? ` (${d.code})` : ""}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
       <nav className="flex-1">
         <Section title="Finance" items={FINANCE} />
         <Section title="Operation" items={OPERATION} />
-        {session.role === "admin" && <Section title="Admin" items={ADMIN} />}
+        {(session.role === "admin" || isSuper) && (
+          <Section title="Admin" items={isSuper ? [...ADMIN, ...SUPER_ADMIN_EXTRA] : ADMIN} />
+        )}
       </nav>
 
       <button onClick={signOut} title="Sign out"

@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
-import { requireSession } from "@/lib/auth";
+import { requireSession, activeDivisionId } from "@/lib/auth";
+import { getDivision, officeTitleHi, signDesignationHi } from "@/lib/division";
 import { PrintButton } from "@/components/PrintButton";
 
 export const dynamic = "force-dynamic";
@@ -9,9 +10,14 @@ export default async function SanctionPrintPage({ params }: { params: Promise<{ 
   const session = await requireSession();
   const supabase = db();
   const { data: l } = await supabase.from("sanction_letters").select("*").eq("id", id).maybeSingle();
-  if (!l || (session.role !== "admin" && l.division_id !== session.division_id)) {
+  const inScope = !l ? false
+    : session.role === "admin" ? true
+    : session.role === "super_admin" ? l.division_id === (await activeDivisionId(session))
+    : l.division_id === session.division_id;
+  if (!inScope) {
     return <div className="p-10 text-center text-black/50">Sanction letter not found or out of scope.</div>;
   }
+  const division = await getDivision(l.division_id);
   const { data: rows } = await supabase.from("sanction_rows").select("*").eq("sanction_id", id).order("sort_order");
   const total = (rows ?? []).reduce((s: number, r: any) => s + (Number(r.amount_lakh) || 0), 0);
 
@@ -20,7 +26,7 @@ export default async function SanctionPrintPage({ params }: { params: Promise<{ 
       <PrintButton />
       <div className="print-sheet mx-auto max-w-[800px] bg-white p-10 text-[13px] leading-relaxed text-black shadow" style={{ fontFamily: "serif" }}>
         <div className="text-center">
-          <div className="font-bold">{l.office?.title ?? "कार्यालय वनमण्डलाधिकारी, कवर्धा"}</div>
+          <div className="font-bold">{l.office?.title ?? officeTitleHi(division)}</div>
           {l.office?.address && <div className="text-xs">{l.office.address}</div>}
         </div>
         <div className="my-3 text-center text-base font-bold">// प्रशासकीय स्वीकृति //</div>
@@ -77,7 +83,7 @@ export default async function SanctionPrintPage({ params }: { params: Promise<{ 
           <div className="inline-block text-center">
             <div className="mb-8 border-b border-black/50" />
             <div className="font-semibold">{l.sign?.name ?? ""}</div>
-            <div className="text-xs">{l.sign?.designation ?? "वनमण्डलाधिकारी, कवर्धा"}</div>
+            <div className="text-xs">{l.sign?.designation ?? signDesignationHi(division)}</div>
           </div>
         </div>
 

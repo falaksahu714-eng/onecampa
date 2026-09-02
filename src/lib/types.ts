@@ -1,4 +1,4 @@
-export type Role = "admin" | "dfo" | "range_maker" | "range_checker";
+export type Role = "super_admin" | "admin" | "dfo" | "range_maker" | "range_checker";
 export type VoucherStatus = "raised" | "certified" | "passed" | "returned";
 export type WorkCategory = "labour" | "material" | "composite";
 export type TrackStatus =

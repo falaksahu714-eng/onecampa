@@ -1,6 +1,15 @@
 /** Server-side Gemini PDF → structured project extraction. */
 
-const EXTRACTION_PROMPT = `Extract the budget data from this Indian Forest Department coupe/project plan (ANR or CAMPA).
+/**
+ * Build the extraction prompt. When the caller passes the division's range names,
+ * Gemini normalizes the परिक्षेत्र to exactly one of them; otherwise it returns the
+ * range as written (normalized later at import time).
+ */
+function buildPrompt(ranges?: string[]): string {
+  const rangeRule = ranges && ranges.length
+    ? `Normalize to EXACTLY one of: ${ranges.join(", ")}. Leave "" if not stated.`
+    : `Copy the range name as written. Leave "" if not stated.`;
+  return `Extract the budget data from this Indian Forest Department coupe/project plan (ANR or CAMPA).
 STRUCTURE RULES (follow exactly):
 - One PROJECT per coupe (distinct कक्ष क्रमांक / compartment). A single plan = ONE project.
   If the document clearly contains SEVERAL different coupes (different कक्ष क्रमांक), output one project per coupe.
@@ -12,12 +21,11 @@ Amounts are absolute rupees (expand लाख). category ∈ labour|material|com
 Also read from the document header:
 - "compartment": the कक्ष क्रमांक / वनकक्ष / Coupe No. (e.g. "215", "RF 52")
 - "area_ha": the रकबा / area in hectares (e.g. 240.867)
-- "range": the परिक्षेत्र (forest range). Normalize to EXACTLY one of: Kawardha Range, Taregaon Range,
-  S.Lohara Range, Rengakhar Range, Khara Range, East Pandriya Range, West Pandriya Range,
-  Bho. Sanctuary Kawardha, Bho. Sanctuary Chilpi. Leave "" if not stated.
+- "range": the परिक्षेत्र (forest range). ${rangeRule}
 
 Output ONLY valid JSON (no markdown) of this shape:
 {"projects":[{"name":"...","compartment":"...","range":"...","scheme":"...","kind":"anr|campa","year":"...","area_ha":0,"subprojects":[{"name":"...","sanctioned":0,"works":[{"name":"...","category":"labour","amount":0,"qty":0,"unit":"...","rate":0}]}]}]}`;
+}
 
 const RESPONSE_SCHEMA = {
   type: "OBJECT",
@@ -109,25 +117,25 @@ async function uploadPdf(bytes: Buffer, key: string): Promise<string> {
 }
 
 /** Extract from raw PDF bytes: inline for small files, File API for large/scanned ones. */
-export async function extractFromPdfBytes(bytes: Buffer): Promise<ExtractResult> {
-  if (bytes.length < 15 * 1024 * 1024) return extractFromPdf(bytes.toString("base64"));
+export async function extractFromPdfBytes(bytes: Buffer, ranges?: string[]): Promise<ExtractResult> {
+  if (bytes.length < 15 * 1024 * 1024) return extractFromPdf(bytes.toString("base64"), ranges);
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error("Extraction is not configured (GEMINI_API_KEY missing).");
   const uri = await uploadPdf(bytes, key);
-  return runGenerate([{ file_data: { mime_type: "application/pdf", file_uri: uri } }]);
+  return runGenerate([{ file_data: { mime_type: "application/pdf", file_uri: uri } }], ranges);
 }
 
-export async function extractFromPdf(base64Pdf: string): Promise<ExtractResult> {
-  return runGenerate([{ inline_data: { mime_type: "application/pdf", data: base64Pdf } }]);
+export async function extractFromPdf(base64Pdf: string, ranges?: string[]): Promise<ExtractResult> {
+  return runGenerate([{ inline_data: { mime_type: "application/pdf", data: base64Pdf } }], ranges);
 }
 
-async function runGenerate(pdfPart: Record<string, unknown>[]): Promise<ExtractResult> {
+async function runGenerate(pdfPart: Record<string, unknown>[], ranges?: string[]): Promise<ExtractResult> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error("Extraction is not configured (GEMINI_API_KEY missing).");
   const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
 
   const body = {
-    contents: [{ parts: [{ text: EXTRACTION_PROMPT }, ...pdfPart] }],
+    contents: [{ parts: [{ text: buildPrompt(ranges) }, ...pdfPart] }],
     generationConfig: {
       // NOTE: a strict responseSchema makes Gemini return {projects:[]} for some
       // dense/varied coupe plans — JSON mode + the prompt's structure spec is more

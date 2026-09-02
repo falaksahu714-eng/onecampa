@@ -1,8 +1,11 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { SESSION_COOKIE, verifySession, type Session } from "@/lib/session";
+import { SESSION_COOKIE, cookieOptions, verifySession, type Session } from "@/lib/session";
 import { db } from "@/lib/db";
 import type { Role } from "@/lib/types";
+
+/** Cookie holding the division a super_admin is currently operating on. */
+export const ACTIVE_DIVISION_COOKIE = "ff_active_division";
 
 /** Current session from the signed cookie, or null. */
 export async function getSession(): Promise<Session | null> {
@@ -19,16 +22,19 @@ export async function requireSession(): Promise<Session> {
   return s;
 }
 
-/** Require one of the given roles; bounce to the app home otherwise. */
+/**
+ * Require one of the given roles; bounce to the app home otherwise.
+ * A super_admin is a universal pass — it satisfies any role requirement.
+ */
 export async function requireRole(...roles: Role[]): Promise<Session> {
   const s = await requireSession();
-  if (!roles.includes(s.role)) redirect("/finance/dashboard");
+  if (!(roles.includes(s.role) || s.role === "super_admin")) redirect("/finance/dashboard");
   return s;
 }
 
 /** Approval-chain permission gate (mirrors katghora can()). */
 export function can(role: Role, action: "raise" | "certify" | "pass" | "track"): boolean {
-  if (role === "admin") return true;
+  if (role === "super_admin" || role === "admin") return true;
   if (action === "raise") return role === "range_maker" || role === "dfo";
   if (action === "certify") return role === "range_checker" || role === "dfo";
   if (action === "pass") return role === "dfo";
@@ -47,7 +53,7 @@ export const requireProfile = requireSession;
  */
 export async function scopeRangeIds(session: Session | null): Promise<string[] | null> {
   if (!session) return [];
-  if (session.role === "admin" || session.role === "dfo") return null;
+  if (session.role === "super_admin" || session.role === "admin" || session.role === "dfo") return null;
   if (session.role === "range_maker") return session.range_id ? [session.range_id] : [];
   // range_checker → sub-division's ranges
   if (session.role === "range_checker") {
@@ -59,4 +65,33 @@ export async function scopeRangeIds(session: Session | null): Promise<string[] |
     return (rs ?? []).map((x: any) => x.id);
   }
   return [];
+}
+
+/**
+ * The division a request operates against.
+ * - Every role except super_admin → their own `division_id` (behaviour identical to before).
+ * - super_admin → the `ff_active_division` cookie, or `null` if none is selected.
+ * Callers MUST treat `null` as "no access" (reads match zero rows via `?? ""`, writes must throw).
+ */
+export async function activeDivisionId(session: Session | null): Promise<string | null> {
+  if (!session) return null;
+  if (session.role !== "super_admin") return session.division_id;
+  const store = await cookies();
+  return store.get(ACTIVE_DIVISION_COOKIE)?.value ?? null;
+}
+
+/** Active division for WRITE paths — never lets a null division reach an insert/update. */
+export async function requireActiveDivision(session: Session): Promise<string> {
+  const id = await activeDivisionId(session);
+  if (!id) throw new Error("No active division selected.");
+  return id;
+}
+
+/** Set (or clear) the super_admin's active division. Validates the id exists. */
+export async function setActiveDivision(divisionId: string): Promise<void> {
+  await requireRole("super_admin");
+  const { data } = await db().from("divisions").select("id").eq("id", divisionId).maybeSingle();
+  if (!data) throw new Error("Unknown division.");
+  const store = await cookies();
+  store.set(ACTIVE_DIVISION_COOKIE, divisionId, cookieOptions);
 }

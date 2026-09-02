@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { requireRole } from "@/lib/auth";
+import { requireRole, activeDivisionId } from "@/lib/auth";
 import { AdminUsersClient, type UserRow, type RangeOpt } from "@/components/AdminUsersClient";
 
 export const dynamic = "force-dynamic";
@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 export default async function AdminUsersPage() {
   const admin = await requireRole("admin");
   const supabase = db();
-  const divisionId = admin.division_id ?? "";
+  const divisionId = (await activeDivisionId(admin)) ?? "";
 
   const [{ data: users }, { data: ranges }] = await Promise.all([
     supabase.from("users")

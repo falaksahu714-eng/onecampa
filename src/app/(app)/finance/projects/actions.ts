@@ -2,13 +2,13 @@
 
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
-import { requireSession } from "@/lib/auth";
+import { requireSession, activeDivisionId, requireActiveDivision } from "@/lib/auth";
 import type { Session } from "@/lib/session";
 
 export type ActionResult = { ok: true } | { ok: false; error: string };
 
 function canEdit(s: Session) {
-  return s.role === "admin" || s.role === "dfo" || s.role === "range_maker";
+  return s.role === "super_admin" || s.role === "admin" || s.role === "dfo" || s.role === "range_maker";
 }
 const num = (v: FormDataEntryValue | null) => {
   const n = parseFloat(String(v ?? "").replace(/,/g, ""));
@@ -32,11 +32,17 @@ async function withGuard(fn: (s: Session) => Promise<void>): Promise<ActionResul
   }
 }
 
-/** A Maker may only touch projects in their own range (DFO/Admin: any in division). */
+/**
+ * Ownership gate for by-id project edits:
+ * - Everyone: the project must belong to the ACTIVE division (blocks cross-division edits by id).
+ * - A Maker may only touch projects in their own range (DFO/Admin/super_admin: any in the division).
+ */
 async function assertRange(s: Session, projectId: string | null) {
-  if (s.role !== "range_maker" || !projectId) return;
-  const { data } = await db().from("projects").select("range_id").eq("id", projectId).maybeSingle();
-  if (!data || data.range_id !== s.range_id) throw new Error("This project is outside your range.");
+  if (!projectId) return;
+  const { data } = await db().from("projects").select("range_id, division_id").eq("id", projectId).maybeSingle();
+  if (!data) throw new Error("Project not found.");
+  if (data.division_id !== (await activeDivisionId(s))) throw new Error("This project is outside your division.");
+  if (s.role === "range_maker" && data.range_id !== s.range_id) throw new Error("This project is outside your range.");
 }
 async function projectOfSub(id: string): Promise<string | null> {
   const { data } = await db().from("subprojects").select("project_id").eq("id", id).maybeSingle();
@@ -53,7 +59,7 @@ export async function createProject(fd: FormData): Promise<ActionResult> {
     const name = str(fd.get("name"));
     if (!name) throw new Error("Project name is required.");
     const { error } = await db().from("projects").insert({
-      division_id: s.division_id,
+      division_id: await requireActiveDivision(s),
       range_id: s.role === "range_maker" ? s.range_id : (str(fd.get("range_id")) ?? s.range_id),
       name, scheme: str(fd.get("scheme")), year: str(fd.get("year")),
       kind: (str(fd.get("kind")) as "anr" | "campa" | null) ?? null,
@@ -91,7 +97,7 @@ export async function createSubproject(fd: FormData): Promise<ActionResult> {
     if (!project_id || !name) throw new Error("Subproject needs a project and a name.");
     await assertRange(s, project_id);
     const { error } = await db().from("subprojects").insert({
-      project_id, division_id: s.division_id, name,
+      project_id, division_id: await requireActiveDivision(s), name,
       sanctioned: num(fd.get("sanctioned")), description: str(fd.get("description")),
     });
     if (error) throw new Error(error.message);
@@ -124,7 +130,7 @@ export async function createWork(fd: FormData): Promise<ActionResult> {
     if (!subproject_id || !project_id || !name) throw new Error("Work needs a subproject and a name.");
     await assertRange(s, project_id);
     const { error } = await db().from("works").insert({
-      subproject_id, project_id, division_id: s.division_id, name,
+      subproject_id, project_id, division_id: await requireActiveDivision(s), name,
       category: (str(fd.get("category")) as "labour" | "material" | "composite") ?? "labour",
       amount: num(fd.get("amount")) ?? 0, qty: num(fd.get("qty")), unit: str(fd.get("unit")), rate: num(fd.get("rate")), sor_no: str(fd.get("sor_no")),
     });
