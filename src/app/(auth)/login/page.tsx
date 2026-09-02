@@ -37,8 +37,8 @@ function LoginForm() {
       </div>
       <form action={action} className="space-y-3">
         <div>
-          <label className="mb-1 block text-xs font-semibold text-black/60">Official email</label>
-          <Input type="email" name="email" placeholder="you@cgforest.gov.in" autoComplete="username" required />
+          <label className="mb-1 block text-xs font-semibold text-black/60">Mobile number or email</label>
+          <Input type="text" name="identifier" inputMode="text" placeholder="10-digit mobile or email" autoComplete="username" required />
         </div>
         <div>
           <label className="mb-1 block text-xs font-semibold text-black/60">Password</label>

@@ -9,16 +9,21 @@ import { ACTIVE_DIVISION_COOKIE } from "@/lib/auth";
 export interface LoginState { error?: string }
 
 export async function login(_prev: LoginState, formData: FormData): Promise<LoginState> {
-  const email = String(formData.get("email") || "").trim().toLowerCase();
+  // Identifier is a mobile number (primary) or an email (still supported).
+  const identifier = String(formData.get("identifier") ?? formData.get("email") ?? "").trim();
   const password = String(formData.get("password") || "");
-  if (!email || !password) return { error: "Enter email and password." };
+  if (!identifier || !password) return { error: "Enter your mobile number (or email) and password." };
 
   const supabase = db();
-  const { data: user, error } = await supabase
+  const base = supabase
     .from("users")
-    .select("id, full_name, email, role, division_id, range_id, is_active, must_change_password, password_hash")
-    .eq("email", email)
-    .maybeSingle();
+    .select("id, full_name, email, role, division_id, range_id, is_active, must_change_password, password_hash");
+  // '@' → treat as email; otherwise match the last 10 digits of the phone.
+  const query = identifier.includes("@")
+    ? base.eq("email", identifier.toLowerCase())
+    : base.eq("phone", identifier.replace(/\D/g, "").slice(-10));
+  const { data: rows, error } = await query.limit(1);
+  const user = rows?.[0];
 
   if (error) return { error: "Server error. Try again." };
   if (!user || !user.is_active) return { error: "Invalid credentials or inactive account." };

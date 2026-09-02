@@ -69,8 +69,10 @@ const KAWARDHA: DivisionConfig = {
 };
 
 // ---- Surajpur (Surajpur Division Compartment Details.pdf + FDMS Maker/Checker sheet) ----
-// NOTE: officer emails below are OCR'd from a scan and are placeholders. Replace with the
-// verified list before relying on them for login (the org tree can be seeded independently).
+// Officers log in by MOBILE NUMBER (from the FDMS sheet) + password. Emails are placeholders
+// (`<phone>@sur.forest.local`) because the scanned emails were unreliable; a real email can be
+// set later in Admin → Users. Exceptions: the DFO + Division admin have legible emails.
+const surEmail = (phone: string) => `${phone}@sur.forest.local`;
 const SURAJPUR: DivisionConfig = {
   division: { name: "Surajpur Division", name_hi: "सूरजपुर वनमंडल", code: "SUR" },
   subDivisions: [
@@ -80,20 +82,21 @@ const SURAJPUR: DivisionConfig = {
   ],
   officers: [
     // Division level
-    { full_name: "Vipul Agrawal", email: "dfosurajpur@gmail.com", phone: "7070991556", role: "dfo" },
-    // Range level — EMAILS PENDING VERIFICATION (do not enable logins until confirmed)
-    // { full_name: "Mahendra Prasad", email: "TODO", phone: "7970276818", role: "range_maker", range: "Surajpur" },
-    // { full_name: "Umesh Kumar Vastrakar", email: "TODO", phone: "9993382596", role: "range_checker", range: "Surajpur" },
-    // { full_name: "Kripa Shankar Pandey", email: "TODO", phone: "7879912654", role: "range_maker", range: "Ramanujnagar" },
-    // { full_name: "Pooja Yadav", email: "TODO", phone: "7415216097", role: "range_checker", range: "Ramanujnagar" },
-    // { full_name: "Surendra Singh", email: "TODO", phone: "9131423855", role: "range_maker", range: "Kudargarh" },
-    // { full_name: "Vikash Gupta", email: "TODO", phone: "7828332251", role: "range_checker", range: "Kudargarh" },
-    // { full_name: "Vipin Kumar Napit", email: "TODO", phone: "9171341121", role: "range_maker", range: "Biharpur" },
-    // { full_name: "Mevalal Patel", email: "TODO", phone: "9340091481", role: "range_checker", range: "Biharpur" },
-    // { full_name: "Parmeshwar Singh Paikra", email: "TODO", phone: "7354692216", role: "range_maker", range: "Ghui" },
-    // { full_name: "Vijay Kumar Tiwari", email: "TODO", phone: "7987282016", role: "range_checker", range: "Ghui" },
-    // { full_name: "Mithlesh Kumar Jaiswal", email: "TODO", phone: "9691550218", role: "range_maker", range: "Pratappur" },
-    // { full_name: "Uttam Kumar Mishra", email: "TODO", phone: "6260813292", role: "range_checker", range: "Pratappur" },
+    { full_name: "Sushma Bhagat", email: "sushmabhagat888@gmail.com", phone: "8319576832", role: "admin" },   // Division Maker → operator
+    { full_name: "Vipul Agrawal", email: "dfosurajpur@gmail.com", phone: "7070991556", role: "dfo" },          // Division Checker → DFO
+    // Range level (Maker = RFO, Checker = SDO) — login by mobile
+    { full_name: "Mahendra Prasad", email: surEmail("7970276818"), phone: "7970276818", role: "range_maker", range: "Surajpur" },
+    { full_name: "Umesh Kumar Vastrakar", email: surEmail("9993382596"), phone: "9993382596", role: "range_checker", range: "Surajpur" },
+    { full_name: "Kripa Shankar Pandey", email: surEmail("7879912654"), phone: "7879912654", role: "range_maker", range: "Ramanujnagar" },
+    { full_name: "Pooja Yadav", email: surEmail("7415216097"), phone: "7415216097", role: "range_checker", range: "Ramanujnagar" },
+    { full_name: "Surendra Singh", email: surEmail("9131423855"), phone: "9131423855", role: "range_maker", range: "Kudargarh" },
+    { full_name: "Vikash Gupta", email: surEmail("7828332251"), phone: "7828332251", role: "range_checker", range: "Kudargarh" },
+    { full_name: "Vipin Kumar Napit", email: surEmail("9171341121"), phone: "9171341121", role: "range_maker", range: "Biharpur" },
+    { full_name: "Mevalal Patel", email: surEmail("9340091481"), phone: "9340091481", role: "range_checker", range: "Biharpur" },
+    { full_name: "Parmeshwar Singh Paikra", email: surEmail("7354692216"), phone: "7354692216", role: "range_maker", range: "Ghui" },
+    { full_name: "Vijay Kumar Tiwari", email: surEmail("7987282016"), phone: "7987282016", role: "range_checker", range: "Ghui" },
+    { full_name: "Mithlesh Kumar Jaiswal", email: surEmail("9691550218"), phone: "9691550218", role: "range_maker", range: "Pratappur" },
+    { full_name: "Uttam Kumar Mishra", email: surEmail("6260813292"), phone: "6260813292", role: "range_checker", range: "Pratappur" },
   ],
 };
 
