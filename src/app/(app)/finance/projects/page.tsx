@@ -16,22 +16,29 @@ export default async function ProjectsPage() {
   const { data: projects } = await projQ;
   const pids = (projects ?? []).map((p: any) => p.id);
 
-  const [{ data: subprojects }, { data: works }, { data: pBud }, { data: spBud }, { data: ranges }] =
+  const [{ data: subprojects }, { data: works }, { data: pBud }, { data: spBud }, { data: ranges }, { data: vouchers }] =
     await Promise.all([
       pids.length ? supabase.from("subprojects").select("*").in("project_id", pids).order("sort_order", { ascending: true }) : Promise.resolve({ data: [] as any[] }),
       pids.length ? supabase.from("works").select("*").in("project_id", pids).order("sort_order", { ascending: true }) : Promise.resolve({ data: [] as any[] }),
       pids.length ? supabase.from("v_project_budget").select("*").in("project_id", pids) : Promise.resolve({ data: [] as any[] }),
       pids.length ? supabase.from("v_subproject_budget").select("*").in("project_id", pids) : Promise.resolve({ data: [] as any[] }),
       supabase.from("ranges").select("id,name").eq("division_id", divisionId),
+      pids.length ? supabase.from("vouchers").select("work_id,total_amount,status").in("project_id", pids).neq("status", "returned") : Promise.resolve({ data: [] as any[] }),
     ]);
 
   const rangeName = new Map((ranges ?? []).map((r: any) => [r.id, r.name]));
+  // per-work disbursed (sum of non-returned vouchers booked to each work) → drives "available"
+  const workDisbursed = new Map<string, number>();
+  for (const v of vouchers ?? []) {
+    if (!v.work_id) continue;
+    workDisbursed.set(v.work_id, (workDisbursed.get(v.work_id) ?? 0) + Number(v.total_amount || 0));
+  }
   const pB = new Map((pBud ?? []).map((b: any) => [b.project_id, b]));
   const spB = new Map((spBud ?? []).map((b: any) => [b.subproject_id, b]));
   const worksBySub = new Map<string, any[]>();
   for (const w of works ?? []) {
     const arr = worksBySub.get(w.subproject_id) ?? [];
-    arr.push(w);
+    arr.push({ ...w, disbursed: workDisbursed.get(w.id) ?? 0 });
     worksBySub.set(w.subproject_id, arr);
   }
   const subsByProject = new Map<string, any[]>();

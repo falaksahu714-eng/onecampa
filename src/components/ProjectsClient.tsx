@@ -11,7 +11,7 @@ import {
 } from "@/app/(app)/finance/projects/actions";
 
 export interface WorkNode {
-  id: string; name: string; category: string; amount: number;
+  id: string; name: string; category: string; amount: number; disbursed: number;
   qty: number | null; unit: string | null; rate: number | null; sor_no: string | null;
 }
 export interface SubNode {
@@ -179,7 +179,7 @@ export function ProjectsClient({ projects, canEdit }: { projects: ProjectNode[];
                     <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-black/5">
                       <div className="h-full rounded-full bg-forest" style={{ width: `${pct}%` }} />
                     </div>
-                    <div className="text-[10px] text-black/45">disbursed {fmtL(disb)} · {fmtL(sanc - disb)} left</div>
+                    <div className="text-[10px] text-black/45">disbursed {fmtL(disb)} · <span className={sanc - disb < 0 ? "font-semibold text-red-600" : ""}>{fmtL(sanc - disb)} left</span></div>
                   </div>
                   <a href={`/clarifications?project=${p.id}`} onClick={(e) => e.stopPropagation()}
                     title="Ask a clarification about this project"
@@ -202,7 +202,12 @@ export function ProjectsClient({ projects, canEdit }: { projects: ProjectNode[];
                         <div className="flex items-center gap-2">
                           <div className="min-w-0 flex-1">
                             <div className="truncate text-sm font-bold text-forest-dark">{sp.name}</div>
-                            <div className="text-[11px] text-black/45">{sp.works.length} works · sanctioned {fmt(sp.sanctioned_calc)} · disbursed {fmt(sp.disbursed)}</div>
+                            <div className="text-[11px] text-black/45">
+                              {sp.works.length} works · sanctioned {fmt(sp.sanctioned_calc)} · disbursed {fmt(sp.disbursed)} ·{" "}
+                              <span className={sp.sanctioned_calc - sp.disbursed < 0 ? "font-semibold text-red-600" : "font-semibold text-forest"}>
+                                {fmt(sp.sanctioned_calc - sp.disbursed)} left
+                              </span>
+                            </div>
                           </div>
                           {canEdit && (
                             <div className="flex gap-1">
@@ -218,7 +223,9 @@ export function ProjectsClient({ projects, canEdit }: { projects: ProjectNode[];
                               <thead>
                                 <tr className="text-left text-[11px] uppercase text-black/40">
                                   <th className="py-1 font-semibold">Work</th><th className="font-semibold">Type</th>
-                                  <th className="text-right font-semibold">Amount</th>{canEdit && <th></th>}
+                                  <th className="text-right font-semibold">Amount</th>
+                                  <th className="text-right font-semibold">Disbursed</th>
+                                  <th className="text-right font-semibold">Left</th>{canEdit && <th></th>}
                                 </tr>
                               </thead>
                               <tbody>
@@ -227,6 +234,8 @@ export function ProjectsClient({ projects, canEdit }: { projects: ProjectNode[];
                                     <td className="py-1.5 pr-2">{w.name}{w.qty ? <span className="text-black/40"> · {w.qty} {w.unit ?? ""}{w.rate ? ` @ ₹${w.rate}` : ""}</span> : null}</td>
                                     <td><Badge className={CAT_STYLE[w.category] ?? "bg-gray-100 text-gray-600"}>{w.category}</Badge></td>
                                     <td className="whitespace-nowrap text-right font-semibold">{fmt(w.amount)}</td>
+                                    <td className="whitespace-nowrap text-right text-black/55">{fmt(w.disbursed)}</td>
+                                    <td className={`whitespace-nowrap text-right font-semibold ${w.amount - w.disbursed < 0 ? "text-red-600" : "text-forest"}`}>{fmt(w.amount - w.disbursed)}</td>
                                     {canEdit && (
                                       <td className="whitespace-nowrap text-right">
                                         <button className="px-1" title="Generate voucher for this work" onClick={() => router.push(`/finance/vouchers?p=${p.id}&s=${sp.id}&w=${w.id}`)}>🧾</button>

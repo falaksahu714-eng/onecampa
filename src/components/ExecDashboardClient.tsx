@@ -1,8 +1,10 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Button, Card, Select } from "@/components/ui";
 import { fmt, fmtL } from "@/lib/utils";
+import { switchDivision } from "@/app/(app)/actions";
 
 export interface DivisionRow {
   id: string; name: string; code: string | null;
@@ -15,10 +17,19 @@ const pct = (disbursed: number, sanctioned: number) =>
   sanctioned > 0 ? Math.round((disbursed / sanctioned) * 100) : 0;
 
 export function ExecDashboardClient({ rows }: { rows: DivisionRow[] }) {
+  const router = useRouter();
   const [view, setView] = useState<"overall" | "district">("overall");
   const [sort, setSort] = useState<keyof DivisionRow>("disbursed");
+  const [drilling, setDrilling] = useState<string | null>(null);
   // multi-select district filter — start with every district included
   const [selected, setSelected] = useState<Set<string>>(() => new Set(rows.map((r) => r.id)));
+
+  // set the active division to this district, then open its full project list
+  async function drillInto(id: string) {
+    setDrilling(id);
+    await switchDivision(id);
+    router.push("/finance/projects");
+  }
 
   const allSelected = selected.size === rows.length;
   function toggle(id: string) {
@@ -125,20 +136,22 @@ export function ExecDashboardClient({ rows }: { rows: DivisionRow[] }) {
                 ))}
               </div>
               <Card className="p-5">
-                <h2 className="mb-3 font-bold text-forest-dark">Utilisation by district</h2>
+                <h2 className="mb-1 font-bold text-forest-dark">Utilisation by district</h2>
+                <p className="mb-3 text-xs text-black/40">Click a district to open its projects →</p>
                 <div className="space-y-3">
                   {sorted.map((r) => {
                     const p = pct(r.disbursed, r.sanctioned);
                     return (
-                      <div key={r.id}>
+                      <button key={r.id} onClick={() => drillInto(r.id)} disabled={!!drilling}
+                        className="block w-full rounded-lg p-1 text-left transition hover:bg-forest-tint/50">
                         <div className="mb-1 flex items-center justify-between text-sm">
-                          <span className="font-semibold">{r.name}</span>
+                          <span className="font-semibold text-forest-dark">{r.name}{drilling === r.id ? " · opening…" : ""}</span>
                           <span className="text-black/50">{fmtL(r.disbursed)} / {fmtL(r.sanctioned)} · {p}%</span>
                         </div>
                         <div className="h-2 overflow-hidden rounded-full bg-black/10">
                           <div className="h-full rounded-full bg-forest" style={{ width: `${Math.min(100, p)}%` }} />
                         </div>
-                      </div>
+                      </button>
                     );
                   })}
                 </div>
@@ -160,8 +173,10 @@ export function ExecDashboardClient({ rows }: { rows: DivisionRow[] }) {
                 </thead>
                 <tbody>
                   {sorted.map((r) => (
-                    <tr key={r.id} className="border-b border-black/5 last:border-0 hover:bg-forest-tint/40">
-                      <td className="px-4 py-3 font-semibold text-forest-dark">{r.name}{r.code ? ` (${r.code})` : ""}</td>
+                    <tr key={r.id} onClick={() => drillInto(r.id)}
+                      className={`cursor-pointer border-b border-black/5 last:border-0 hover:bg-forest-tint/40 ${drilling === r.id ? "opacity-50" : ""}`}
+                      title={`Open ${r.name} projects`}>
+                      <td className="px-4 py-3 font-semibold text-forest-dark">{r.name}{r.code ? ` (${r.code})` : ""} <span className="text-black/30">↗</span></td>
                       <td className="px-4 py-3">{r.projects}</td>
                       <td className="px-4 py-3">{r.works}</td>
                       <td className="px-4 py-3">{fmt(r.sanctioned)}</td>
