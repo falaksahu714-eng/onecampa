@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Card, Select } from "@/components/ui";
+import { Button, Card, Select } from "@/components/ui";
 import { fmt, fmtL } from "@/lib/utils";
 
 export interface DivisionRow {
@@ -17,8 +17,26 @@ const pct = (disbursed: number, sanctioned: number) =>
 export function ExecDashboardClient({ rows }: { rows: DivisionRow[] }) {
   const [view, setView] = useState<"overall" | "district">("overall");
   const [sort, setSort] = useState<keyof DivisionRow>("disbursed");
+  // multi-select district filter — start with every district included
+  const [selected, setSelected] = useState<Set<string>>(() => new Set(rows.map((r) => r.id)));
 
-  const totals = useMemo(() => rows.reduce(
+  const allSelected = selected.size === rows.length;
+  function toggle(id: string) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      // never allow an empty selection — fall back to all
+      return next.size ? next : new Set(rows.map((r) => r.id));
+    });
+  }
+  function showOverall() {
+    setSelected(new Set(rows.map((r) => r.id)));
+    setView("overall");
+  }
+
+  const visible = useMemo(() => rows.filter((r) => selected.has(r.id)), [rows, selected]);
+
+  const totals = useMemo(() => visible.reduce(
     (t, r) => ({
       divisions: t.divisions + 1,
       projects: t.projects + r.projects,
@@ -28,18 +46,19 @@ export function ExecDashboardClient({ rows }: { rows: DivisionRow[] }) {
       pending: t.pending + r.pending,
     }),
     { divisions: 0, projects: 0, works: 0, sanctioned: 0, disbursed: 0, pending: 0 },
-  ), [rows]);
+  ), [visible]);
 
   const sorted = useMemo(() => {
-    const copy = [...rows];
+    const copy = [...visible];
     copy.sort((a, b) => {
       const av = a[sort], bv = b[sort];
       if (typeof av === "number" && typeof bv === "number") return bv - av;
       return String(av).localeCompare(String(bv));
     });
     return copy;
-  }, [rows, sort]);
+  }, [visible, sort]);
 
+  const scopeLabel = allSelected ? "all districts" : `${selected.size} of ${rows.length} districts`;
   const kpis = [
     { k: "Districts (Divisions)", v: totals.divisions, tint: "bg-forest-tint text-forest-dark" },
     { k: "Projects", v: totals.projects, tint: "bg-forest-tint text-forest-dark" },
@@ -51,14 +70,14 @@ export function ExecDashboardClient({ rows }: { rows: DivisionRow[] }) {
 
   return (
     <div className="p-6">
-      <header className="mb-6 flex flex-wrap items-end justify-between gap-3">
+      <header className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold text-forest-dark">Executive Dashboard</h1>
-          <p className="text-sm text-black/50">CAMPA — all districts · read-only</p>
+          <p className="text-sm text-black/50">CAMPA · read-only · showing {scopeLabel}</p>
         </div>
         <div className="w-56">
           <Select value={view} onChange={(e) => setView(e.target.value as "overall" | "district")}>
-            <option value="overall">Overall (all districts)</option>
+            <option value="overall">Overall (aggregate)</option>
             <option value="district">District-wise breakdown</option>
           </Select>
         </div>
@@ -66,76 +85,107 @@ export function ExecDashboardClient({ rows }: { rows: DivisionRow[] }) {
 
       {rows.length === 0 ? (
         <Card className="p-10 text-center text-sm text-black/40">No divisions onboarded yet.</Card>
-      ) : view === "overall" ? (
-        <>
-          <div className="mb-6 grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-6">
-            {kpis.map((k) => (
-              <Card key={k.k} className="p-4">
-                <div className={`mb-2 inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold ${k.tint}`}>{k.k}</div>
-                <div className="text-2xl font-extrabold text-forest-dark">{k.v}</div>
-              </Card>
-            ))}
-          </div>
-          <Card className="p-5">
-            <h2 className="mb-3 font-bold text-forest-dark">Utilisation by district</h2>
-            <div className="space-y-3">
-              {sorted.map((r) => {
-                const p = pct(r.disbursed, r.sanctioned);
-                return (
-                  <div key={r.id}>
-                    <div className="mb-1 flex items-center justify-between text-sm">
-                      <span className="font-semibold">{r.name}</span>
-                      <span className="text-black/50">{fmtL(r.disbursed)} / {fmtL(r.sanctioned)} · {p}%</span>
-                    </div>
-                    <div className="h-2 overflow-hidden rounded-full bg-black/10">
-                      <div className="h-full rounded-full bg-forest" style={{ width: `${Math.min(100, p)}%` }} />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </Card>
-        </>
       ) : (
-        <Card className="overflow-x-auto p-0">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-black/10 text-left text-[11px] uppercase tracking-wide text-black/50">
-                {([
-                  ["name", "District (Division)"], ["projects", "Projects"], ["works", "Works"],
-                  ["sanctioned", "Sanctioned"], ["disbursed", "Disbursed"], ["disbursed", "Util %"],
-                  ["pending", "Pending"], ["avgProgress", "Avg progress"],
-                ] as [keyof DivisionRow, string][]).map(([key, label], i) => (
-                  <th key={i} className="cursor-pointer px-4 py-3 hover:text-forest" onClick={() => setSort(key)}>{label}</th>
+        <>
+          {/* district multi-select + one-click Overall */}
+          <Card className="mb-6 flex flex-wrap items-center gap-2 p-3">
+            <Button size="sm" variant={allSelected && view === "overall" ? "solid" : "outline"} onClick={showOverall}>
+              ★ Overall
+            </Button>
+            <span className="mx-1 h-5 w-px bg-black/10" />
+            {rows.map((r) => {
+              const on = selected.has(r.id);
+              return (
+                <button
+                  key={r.id}
+                  onClick={() => toggle(r.id)}
+                  className={`rounded-full px-3 py-1.5 text-sm font-semibold transition ${
+                    on ? "bg-forest text-white" : "bg-black/5 text-black/50 hover:bg-forest-tint"
+                  }`}
+                >
+                  {on ? "✓ " : ""}{r.name}{r.code ? ` (${r.code})` : ""}
+                </button>
+              );
+            })}
+            {!allSelected && (
+              <button onClick={() => setSelected(new Set(rows.map((r) => r.id)))} className="ml-1 text-sm font-semibold text-forest hover:underline">
+                Select all
+              </button>
+            )}
+          </Card>
+
+          {view === "overall" ? (
+            <>
+              <div className="mb-6 grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-6">
+                {kpis.map((k) => (
+                  <Card key={k.k} className="p-4">
+                    <div className={`mb-2 inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold ${k.tint}`}>{k.k}</div>
+                    <div className="text-2xl font-extrabold text-forest-dark">{k.v}</div>
+                  </Card>
                 ))}
-              </tr>
-            </thead>
-            <tbody>
-              {sorted.map((r) => (
-                <tr key={r.id} className="border-b border-black/5 last:border-0 hover:bg-forest-tint/40">
-                  <td className="px-4 py-3 font-semibold text-forest-dark">{r.name}{r.code ? ` (${r.code})` : ""}</td>
-                  <td className="px-4 py-3">{r.projects}</td>
-                  <td className="px-4 py-3">{r.works}</td>
-                  <td className="px-4 py-3">{fmt(r.sanctioned)}</td>
-                  <td className="px-4 py-3">{fmt(r.disbursed)}</td>
-                  <td className="px-4 py-3">{pct(r.disbursed, r.sanctioned)}%</td>
-                  <td className="px-4 py-3">{r.pending}</td>
-                  <td className="px-4 py-3">{r.avgProgress}%</td>
-                </tr>
-              ))}
-              <tr className="bg-black/[.02] font-bold">
-                <td className="px-4 py-3 text-forest-dark">All districts</td>
-                <td className="px-4 py-3">{totals.projects}</td>
-                <td className="px-4 py-3">{totals.works}</td>
-                <td className="px-4 py-3">{fmt(totals.sanctioned)}</td>
-                <td className="px-4 py-3">{fmt(totals.disbursed)}</td>
-                <td className="px-4 py-3">{pct(totals.disbursed, totals.sanctioned)}%</td>
-                <td className="px-4 py-3">{totals.pending}</td>
-                <td className="px-4 py-3">—</td>
-              </tr>
-            </tbody>
-          </table>
-        </Card>
+              </div>
+              <Card className="p-5">
+                <h2 className="mb-3 font-bold text-forest-dark">Utilisation by district</h2>
+                <div className="space-y-3">
+                  {sorted.map((r) => {
+                    const p = pct(r.disbursed, r.sanctioned);
+                    return (
+                      <div key={r.id}>
+                        <div className="mb-1 flex items-center justify-between text-sm">
+                          <span className="font-semibold">{r.name}</span>
+                          <span className="text-black/50">{fmtL(r.disbursed)} / {fmtL(r.sanctioned)} · {p}%</span>
+                        </div>
+                        <div className="h-2 overflow-hidden rounded-full bg-black/10">
+                          <div className="h-full rounded-full bg-forest" style={{ width: `${Math.min(100, p)}%` }} />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </Card>
+            </>
+          ) : (
+            <Card className="overflow-x-auto p-0">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-black/10 text-left text-[11px] uppercase tracking-wide text-black/50">
+                    {([
+                      ["name", "District (Division)"], ["projects", "Projects"], ["works", "Works"],
+                      ["sanctioned", "Sanctioned"], ["disbursed", "Disbursed"], ["disbursed", "Util %"],
+                      ["pending", "Pending"], ["avgProgress", "Avg progress"],
+                    ] as [keyof DivisionRow, string][]).map(([key, label], i) => (
+                      <th key={i} className="cursor-pointer px-4 py-3 hover:text-forest" onClick={() => setSort(key)}>{label}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {sorted.map((r) => (
+                    <tr key={r.id} className="border-b border-black/5 last:border-0 hover:bg-forest-tint/40">
+                      <td className="px-4 py-3 font-semibold text-forest-dark">{r.name}{r.code ? ` (${r.code})` : ""}</td>
+                      <td className="px-4 py-3">{r.projects}</td>
+                      <td className="px-4 py-3">{r.works}</td>
+                      <td className="px-4 py-3">{fmt(r.sanctioned)}</td>
+                      <td className="px-4 py-3">{fmt(r.disbursed)}</td>
+                      <td className="px-4 py-3">{pct(r.disbursed, r.sanctioned)}%</td>
+                      <td className="px-4 py-3">{r.pending}</td>
+                      <td className="px-4 py-3">{r.avgProgress}%</td>
+                    </tr>
+                  ))}
+                  <tr className="bg-black/[.02] font-bold">
+                    <td className="px-4 py-3 text-forest-dark">{allSelected ? "All districts" : "Selected districts"}</td>
+                    <td className="px-4 py-3">{totals.projects}</td>
+                    <td className="px-4 py-3">{totals.works}</td>
+                    <td className="px-4 py-3">{fmt(totals.sanctioned)}</td>
+                    <td className="px-4 py-3">{fmt(totals.disbursed)}</td>
+                    <td className="px-4 py-3">{pct(totals.disbursed, totals.sanctioned)}%</td>
+                    <td className="px-4 py-3">{totals.pending}</td>
+                    <td className="px-4 py-3">—</td>
+                  </tr>
+                </tbody>
+              </table>
+            </Card>
+          )}
+        </>
       )}
     </div>
   );
