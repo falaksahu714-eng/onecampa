@@ -35,6 +35,14 @@ const SUPER_ADMINS: { full_name: string; email: string; phone?: string }[] = [
   { full_name: "Super Admin", email: "superadmin@forestfinance.in" },
 ];
 
+// ---- CAMPA executives (division_id = null; cross-division but READ-ONLY) ----
+// CEO, CAMPA and the CCF (head of CAMPA) see every district's data and nothing to edit.
+// Emails/phones are placeholders — set the real ones later in Admin → Users.
+const CAMPA_EXECS: { full_name: string; email: string; phone?: string; role: "ceo_campa" | "ccf" }[] = [
+  { full_name: "CEO CAMPA", email: "ceo.campa@forestfinance.in", role: "ceo_campa" },
+  { full_name: "CCF CAMPA", email: "ccf.campa@forestfinance.in", role: "ccf" },
+];
+
 // ---- Kawardha (Division Jankari.pdf + Cheker Maker.pdf) ----
 const KAWARDHA: DivisionConfig = {
   division: { name: "Kawardha Division", name_hi: "कवर्धा वनमंडल", code: "KWD" },
@@ -176,10 +184,30 @@ async function seedSuperAdmins() {
   }
 }
 
+async function seedCampaExecs() {
+  const hash = await bcrypt.hash(TEMP_PASSWORD, 10);
+  for (const e of CAMPA_EXECS) {
+    const email = e.email.toLowerCase();
+    const { data: existing } = await db.from("users").select("id").eq("email", email).maybeSingle();
+    if (existing) {
+      await db.from("users").update({ full_name: e.full_name, role: e.role, division_id: null, range_id: null }).eq("id", existing.id);
+      console.log("· updated CAMPA exec", email, `(${e.role})`);
+    } else {
+      const { error } = await db.from("users").insert({
+        full_name: e.full_name, email, phone: e.phone ?? null, role: e.role,
+        division_id: null, range_id: null, password_hash: hash, must_change_password: true, is_active: true,
+      });
+      if (error) { console.warn("✗ CAMPA exec", email, error.message); continue; }
+      console.log("✓ created CAMPA exec", email, `(${e.role})`);
+    }
+  }
+}
+
 (async () => {
   const cfg = pickConfig();
   console.log(`Seeding ${cfg.division.name} (${cfg.division.code}) …`);
   await seedSuperAdmins();
+  await seedCampaExecs();
   const { divisionId, rangeIdByName } = await upsertOrg(cfg);
   await seedOfficers(divisionId, rangeIdByName, cfg.officers);
   console.log(`\nDone. Temp password for all seeded accounts: ${TEMP_PASSWORD}`);

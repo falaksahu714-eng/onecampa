@@ -7,7 +7,9 @@ import { fmt, fmtL, rupeesWords, todayISO } from "@/lib/utils";
 import type { Role, VoucherParticular } from "@/lib/types";
 import { raiseVoucher, editVoucher, certifyVoucher, passVoucher, returnVoucher } from "@/app/(app)/finance/vouchers/actions";
 
-export interface PickerProject { id: string; name: string; subprojects: { id: string; name: string; works: { id: string; name: string; amount: number }[] }[]; }
+export interface PickerWork { id: string; name: string; amount: number; disbursed: number; }
+export interface PickerSub { id: string; name: string; sanctioned: number; disbursed: number; works: PickerWork[]; }
+export interface PickerProject { id: string; name: string; sanctioned: number; disbursed: number; subprojects: PickerSub[]; }
 interface RangeOpt { id: string; name: string; }
 interface Prefill { project_id: string; subproject_id: string | null; work_id: string | null; }
 interface Voucher {
@@ -139,8 +141,29 @@ function Builder({
 
   const proj = picker.find((p) => p.id === projectId);
   const sub = proj?.subprojects.find((s) => s.id === subId);
+  const work = sub?.works.find((w) => w.id === workId);
   const labourAmount = (parseFloat(mandays) || 0) * (parseFloat(wage) || 0);
   const total = useMemo(() => rows.reduce((s, r) => s + (Number(r.amount) || 0), 0) + labourAmount, [rows, labourAmount]);
+
+  // Budget check (warn-only): compare the total against what's left on the most specific link.
+  // When editing, add this voucher's own amount back so it isn't counted against itself.
+  const budget = useMemo(() => {
+    let level: string | null = null, sanctioned = 0, disbursed = 0, alreadySelf = 0;
+    if (work) {
+      level = `work "${work.name}"`; sanctioned = work.amount; disbursed = work.disbursed;
+      if (initial?.work_id === work.id) alreadySelf = Number(initial.total_amount || 0);
+    } else if (sub) {
+      level = `subproject "${sub.name}"`; sanctioned = sub.sanctioned; disbursed = sub.disbursed;
+      if (initial && initial.subproject_id === sub.id && !initial.work_id) alreadySelf = Number(initial.total_amount || 0);
+    } else if (proj) {
+      level = `project "${proj.name}"`; sanctioned = proj.sanctioned; disbursed = proj.disbursed;
+      if (initial && initial.project_id === proj.id && !initial.subproject_id) alreadySelf = Number(initial.total_amount || 0);
+    }
+    if (!level || sanctioned <= 0) return null;
+    const available = sanctioned - disbursed + alreadySelf;
+    return { level, sanctioned, available, over: total - available };
+  }, [work, sub, proj, total, initial]);
+  const overBudget = !!budget && budget.over > 0;
 
   function setRow(i: number, patch: Partial<VoucherParticular>) {
     setRows((rs) => rs.map((r, idx) => {
@@ -238,6 +261,22 @@ function Builder({
           </div>
           <div className="text-2xl font-extrabold text-forest-dark">{fmt(total)}</div>
         </div>
+
+        {overBudget && budget && (
+          <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            ⚠ <b>Exceeds available budget by {fmt(budget.over)}</b> on {budget.level}.
+            {" "}Available {fmt(budget.available)} of {fmt(budget.sanctioned)} sanctioned.
+            <div className="text-xs text-amber-800/80">It will still be saved — for approvers to review.</div>
+          </div>
+        )}
+        {budget && !overBudget && (
+          <div className="px-1 text-xs text-black/45">
+            Available on {budget.level}: <b>{fmt(budget.available)}</b> of {fmt(budget.sanctioned)} sanctioned.
+          </div>
+        )}
+        {!projectId && (
+          <div className="px-1 text-xs text-black/45">Not linked to a project — this voucher won’t appear in any project’s released amount.</div>
+        )}
 
         <div className="flex justify-end gap-2">
           <Button variant="outline" onClick={onClose}>Cancel</Button>

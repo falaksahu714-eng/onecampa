@@ -9,7 +9,12 @@ import { switchDivision } from "@/app/(app)/actions";
 
 const ROLE_LABEL: Record<string, string> = {
   super_admin: "Super Admin", admin: "Admin", dfo: "DFO", range_maker: "Maker (RFO)", range_checker: "Checker (SDO)",
+  ceo_campa: "CEO CAMPA", ccf: "CCF",
 };
+
+const EXEC = [
+  { href: "/exec/dashboard", label: "Executive View", icon: "🏛️" },
+];
 
 const FINANCE = [
   { href: "/finance/dashboard", label: "Dashboard", icon: "📊" },
@@ -44,6 +49,7 @@ export function Sidebar({ session, divisionName, divisions, activeDivisionId }: 
   const [collapsed, setCollapsed] = useState(false);
   const [ready, setReady] = useState(false);
   const isSuper = session.role === "super_admin";
+  const isExec = session.role === "ceo_campa" || session.role === "ccf";
 
   async function onSwitchDivision(e: React.ChangeEvent<HTMLSelectElement>) {
     const id = e.target.value;
@@ -124,8 +130,8 @@ export function Sidebar({ session, divisionName, divisions, activeDivisionId }: 
         )}
       </div>
 
-      {/* super-admin division switcher */}
-      {isSuper && !collapsed && (
+      {/* super-admin / executive division switcher */}
+      {(isSuper || isExec) && !collapsed && (
         <div className="mb-4">
           <div className="mb-1 px-3 text-[10px] font-bold uppercase tracking-wider text-white/40">Division</div>
           <select
@@ -144,7 +150,8 @@ export function Sidebar({ session, divisionName, divisions, activeDivisionId }: 
       )}
 
       <nav className="flex-1">
-        <Section title="Finance" items={FINANCE} />
+        {(isExec || isSuper) && <Section title="Executive" items={EXEC} />}
+        <Section title="Finance" items={isExec ? FINANCE.filter((f) => f.href !== "/finance/upload") : FINANCE} />
         <Section title="Operation" items={OPERATION} />
         {(session.role === "admin" || isSuper) && (
           <Section title="Admin" items={isSuper ? [...ADMIN, ...SUPER_ADMIN_EXTRA] : ADMIN} />

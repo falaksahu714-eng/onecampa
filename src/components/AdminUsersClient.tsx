@@ -15,10 +15,12 @@ export interface UserRow {
 
 const ROLE_LABEL: Record<Role, string> = {
   super_admin: "Super Admin", admin: "Admin", dfo: "DFO", range_maker: "Maker (RFO)", range_checker: "Checker (SDO)",
+  ceo_campa: "CEO CAMPA", ccf: "CCF",
 };
 const ROLE_STYLE: Record<Role, string> = {
   super_admin: "bg-forest-dark text-white", admin: "bg-forest-tint text-forest-dark", dfo: "bg-amber-100 text-amber-800",
   range_maker: "bg-blue-100 text-blue-800", range_checker: "bg-purple-100 text-purple-800",
+  ceo_campa: "bg-emerald-100 text-emerald-800", ccf: "bg-teal-100 text-teal-800",
 };
 
 export function AdminUsersClient({ users, ranges }: { users: UserRow[]; ranges: RangeOpt[] }) {
@@ -138,6 +140,8 @@ function UserForm({
             <option value="range_checker">Checker (SDO)</option>
             <option value="dfo">DFO</option>
             <option value="admin">Admin</option>
+            <option value="ceo_campa">CEO CAMPA (read-only, all districts)</option>
+            <option value="ccf">CCF (read-only, all districts)</option>
           </Select>
         </Field>
         <Field label={needsRange ? "Range *" : "Range (n/a)"}>

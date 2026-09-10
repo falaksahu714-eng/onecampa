@@ -4,8 +4,17 @@ import { SESSION_COOKIE, cookieOptions, verifySession, type Session } from "@/li
 import { db } from "@/lib/db";
 import type { Role } from "@/lib/types";
 
-/** Cookie holding the division a super_admin is currently operating on. */
+/** Cookie holding the division a super_admin / executive is currently viewing. */
 export const ACTIVE_DIVISION_COOKIE = "ff_active_division";
+
+/** CAMPA executives (CEO CAMPA, CCF) — cross-division but strictly read-only. */
+export function isExec(role: Role): boolean {
+  return role === "ceo_campa" || role === "ccf";
+}
+/** Roles that view every division and pick the active one via cookie (no fixed division). */
+export function isGlobalDivisionRole(role: Role): boolean {
+  return role === "super_admin" || isExec(role);
+}
 
 /** Current session from the signed cookie, or null. */
 export async function getSession(): Promise<Session | null> {
@@ -53,7 +62,7 @@ export const requireProfile = requireSession;
  */
 export async function scopeRangeIds(session: Session | null): Promise<string[] | null> {
   if (!session) return [];
-  if (session.role === "super_admin" || session.role === "admin" || session.role === "dfo") return null;
+  if (session.role === "super_admin" || session.role === "admin" || session.role === "dfo" || isExec(session.role)) return null;
   if (session.role === "range_maker") return session.range_id ? [session.range_id] : [];
   // range_checker → sub-division's ranges
   if (session.role === "range_checker") {
@@ -75,7 +84,7 @@ export async function scopeRangeIds(session: Session | null): Promise<string[] |
  */
 export async function activeDivisionId(session: Session | null): Promise<string | null> {
   if (!session) return null;
-  if (session.role !== "super_admin") return session.division_id;
+  if (!isGlobalDivisionRole(session.role)) return session.division_id;
   const store = await cookies();
   return store.get(ACTIVE_DIVISION_COOKIE)?.value ?? null;
 }
@@ -87,9 +96,9 @@ export async function requireActiveDivision(session: Session): Promise<string> {
   return id;
 }
 
-/** Set (or clear) the super_admin's active division. Validates the id exists. */
+/** Set the active division for a super_admin / executive. Validates the id exists. */
 export async function setActiveDivision(divisionId: string): Promise<void> {
-  await requireRole("super_admin");
+  await requireRole("super_admin", "ceo_campa", "ccf");
   const { data } = await db().from("divisions").select("id").eq("id", divisionId).maybeSingle();
   if (!data) throw new Error("Unknown division.");
   const store = await cookies();

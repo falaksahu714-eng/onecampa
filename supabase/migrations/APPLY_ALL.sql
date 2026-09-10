@@ -11,7 +11,7 @@ create extension if not exists pgcrypto;  -- gen_random_uuid()
 
 -- ---------- enums ----------
 do $$ begin
-  create type forest.role_enum        as enum ('admin','dfo','range_maker','range_checker');
+  create type forest.role_enum        as enum ('admin','dfo','range_maker','range_checker','super_admin','ceo_campa','ccf');
   create type forest.voucher_status   as enum ('raised','certified','passed','returned');
   create type forest.work_category    as enum ('labour','material','composite');
   create type forest.track_status     as enum ('not_started','in_progress','on_hold','delayed','completed');
@@ -216,6 +216,12 @@ create table if not exists forest.vouchers (
 create index if not exists idx_vouchers_division on forest.vouchers(division_id);
 create index if not exists idx_vouchers_range    on forest.vouchers(range_id);
 create index if not exists idx_vouchers_status   on forest.vouchers(status);
+create index if not exists idx_vouchers_subproject on forest.vouchers(subproject_id);
+create index if not exists idx_vouchers_project    on forest.vouchers(project_id);
+create index if not exists idx_works_subproject    on forest.works(subproject_id);
+create index if not exists idx_works_project       on forest.works(project_id);
+create index if not exists idx_subprojects_project on forest.subprojects(project_id);
+create index if not exists idx_projects_div_range  on forest.projects(division_id, range_id);
 
 -- ---------- sanction letters ----------
 create table if not exists forest.sanction_letters (
@@ -318,11 +324,13 @@ from forest.subprojects sp;
 create or replace view forest.v_project_budget as
 select
   p.id as project_id,
-  coalesce(sum(b.sanctioned),0) as sanctioned,
-  coalesce(sum(b.disbursed),0)  as disbursed
-from forest.projects p
-left join forest.v_subproject_budget b on b.project_id = p.id
-group by p.id;
+  coalesce((select coalesce(sum(b.sanctioned), 0)
+            from forest.v_subproject_budget b where b.project_id = p.id), 0) as sanctioned,
+  coalesce((select coalesce(sum(b.disbursed), 0)
+            from forest.v_subproject_budget b where b.project_id = p.id), 0)
+  + coalesce((select sum(v.total_amount) from forest.vouchers v
+              where v.project_id = p.id and v.subproject_id is null and v.status <> 'returned'), 0) as disbursed
+from forest.projects p;
 
 
 -- ============================================================

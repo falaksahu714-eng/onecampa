@@ -24,7 +24,7 @@ const label = (s: TrackStatus) => s.replace("_", " ");
 
 type Editing = { work_key: string; work_id?: string; task_id?: string; names: { project?: string; subproject?: string; work?: string }; st: StatusRow | null; title: string } | null;
 
-export function TrackerClient({ projects }: { projects: TrackerProject[] }) {
+export function TrackerClient({ projects, readOnly = false }: { projects: TrackerProject[]; readOnly?: boolean }) {
   const router = useRouter();
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [editing, setEditing] = useState<Editing>(null);
@@ -74,7 +74,7 @@ export function TrackerClient({ projects }: { projects: TrackerProject[] }) {
               <div className="flex items-center gap-2 px-4 py-3">
                 <button onClick={() => toggle(p.id)} className="text-forest">{open[p.id] ? "▾" : "▸"}</button>
                 <div className="flex-1 cursor-pointer font-bold text-forest-dark" onClick={() => toggle(p.id)}>{p.name}</div>
-                <Button size="sm" variant="outline" onClick={() => newTask(p.id)}>＋ Task</Button>
+                {!readOnly && <Button size="sm" variant="outline" onClick={() => newTask(p.id)}>＋ Task</Button>}
               </div>
               {open[p.id] && (
                 <div className="border-t border-black/5 bg-black/[.015] px-4 py-2">
@@ -82,7 +82,7 @@ export function TrackerClient({ projects }: { projects: TrackerProject[] }) {
                     <div key={sp.id} className="mb-2">
                       <div className="text-xs font-bold text-black/50">{sp.name}</div>
                       {sp.works.map((w) => (
-                        <Row key={w.id} name={w.name} st={w.st}
+                        <Row key={w.id} name={w.name} st={w.st} readOnly={readOnly}
                           onSet={() => setEditing({ work_key: w.id, work_id: w.id, names: { project: p.name, subproject: sp.name, work: w.name }, st: w.st, title: w.name })}
                           chip={<StatusChip st={w.st} />} />
                       ))}
@@ -93,7 +93,7 @@ export function TrackerClient({ projects }: { projects: TrackerProject[] }) {
                     <div className="mb-1">
                       <div className="text-xs font-bold text-black/50">🔖 Individual tasks</div>
                       {p.tasks.map((t) => (
-                        <Row key={t.id} name={t.name} st={t.st}
+                        <Row key={t.id} name={t.name} st={t.st} readOnly={readOnly}
                           onSet={() => setEditing({ work_key: "task:" + t.id, task_id: t.id, names: { project: p.name, work: t.name }, st: t.st, title: t.name })}
                           chip={<StatusChip st={t.st} />}
                           onDelete={() => rmTask(t.id)} />
@@ -114,13 +114,13 @@ export function TrackerClient({ projects }: { projects: TrackerProject[] }) {
   );
 }
 
-function Row({ name, st, onSet, chip, onDelete }: { name: string; st: StatusRow | null; onSet: () => void; chip: React.ReactNode; onDelete?: () => void }) {
+function Row({ name, st, onSet, chip, onDelete, readOnly }: { name: string; st: StatusRow | null; onSet: () => void; chip: React.ReactNode; onDelete?: () => void; readOnly?: boolean }) {
   return (
     <div className="flex items-center gap-2 border-t border-black/5 py-1.5">
       <div className="flex-1 text-sm">{name}{st?.reason ? <span className="text-red-500"> · {st.reason}</span> : ""}</div>
       {chip}
-      <Button size="sm" variant="ghost" onClick={onSet}>Set</Button>
-      {onDelete && <button className="text-red-400" onClick={onDelete}>✕</button>}
+      {!readOnly && <Button size="sm" variant="ghost" onClick={onSet}>Set</Button>}
+      {!readOnly && onDelete && <button className="text-red-400" onClick={onDelete}>✕</button>}
     </div>
   );
 }

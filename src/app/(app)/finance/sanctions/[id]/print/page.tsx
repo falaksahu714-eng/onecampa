@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { requireSession, activeDivisionId } from "@/lib/auth";
+import { requireSession, activeDivisionId, isGlobalDivisionRole } from "@/lib/auth";
 import { getDivision, officeTitleHi, signDesignationHi } from "@/lib/division";
 import { PrintButton } from "@/components/PrintButton";
 
@@ -12,7 +12,7 @@ export default async function SanctionPrintPage({ params }: { params: Promise<{ 
   const { data: l } = await supabase.from("sanction_letters").select("*").eq("id", id).maybeSingle();
   const inScope = !l ? false
     : session.role === "admin" ? true
-    : session.role === "super_admin" ? l.division_id === (await activeDivisionId(session))
+    : isGlobalDivisionRole(session.role) ? l.division_id === (await activeDivisionId(session))
     : l.division_id === session.division_id;
   if (!inScope) {
     return <div className="p-10 text-center text-black/50">Sanction letter not found or out of scope.</div>;

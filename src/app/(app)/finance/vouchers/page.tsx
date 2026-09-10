@@ -18,21 +18,49 @@ export default async function VouchersPage({ searchParams }: { searchParams: Pro
   const [{ data: vouchers }, { data: projects }] = await Promise.all([vouchQ, projQ]);
   const pickIds = (projects ?? []).map((p: any) => p.id);
 
-  const [{ data: subprojects }, { data: works }, { data: ranges }] = await Promise.all([
+  const [{ data: subprojects }, { data: works }, { data: ranges }, { data: spBud }, { data: pBud }] = await Promise.all([
     pickIds.length ? supabase.from("subprojects").select("id,project_id,name").in("project_id", pickIds) : Promise.resolve({ data: [] as any[] }),
     pickIds.length ? supabase.from("works").select("id,subproject_id,name,amount").in("project_id", pickIds) : Promise.resolve({ data: [] as any[] }),
     supabase.from("ranges").select("id,name").eq("division_id", divisionId).order("name"),
+    pickIds.length ? supabase.from("v_subproject_budget").select("subproject_id,sanctioned,disbursed").in("project_id", pickIds) : Promise.resolve({ data: [] as any[] }),
+    pickIds.length ? supabase.from("v_project_budget").select("project_id,sanctioned,disbursed").in("project_id", pickIds) : Promise.resolve({ data: [] as any[] }),
   ]);
 
+  // budget context so the voucher builder can warn when a total exceeds what's left
+  const spB = new Map((spBud ?? []).map((b: any) => [b.subproject_id, b]));
+  const pB = new Map((pBud ?? []).map((b: any) => [b.project_id, b]));
+  // per-work disbursed = sum of non-returned vouchers already booked against that work
+  const workDisbursed = new Map<string, number>();
+  for (const v of vouchers ?? []) {
+    if (!v.work_id || v.status === "returned") continue;
+    workDisbursed.set(v.work_id, (workDisbursed.get(v.work_id) ?? 0) + Number(v.total_amount || 0));
+  }
+
   const worksBySub = new Map<string, any[]>();
-  for (const w of works ?? []) { const a = worksBySub.get(w.subproject_id) ?? []; a.push(w); worksBySub.set(w.subproject_id, a); }
+  for (const w of works ?? []) {
+    const a = worksBySub.get(w.subproject_id) ?? [];
+    a.push({ id: w.id, name: w.name, amount: Number(w.amount || 0), disbursed: workDisbursed.get(w.id) ?? 0 });
+    worksBySub.set(w.subproject_id, a);
+  }
   const subsByProj = new Map<string, any[]>();
   for (const sp2 of subprojects ?? []) {
+    const b = spB.get(sp2.id);
     const a = subsByProj.get(sp2.project_id) ?? [];
-    a.push({ id: sp2.id, name: sp2.name, works: worksBySub.get(sp2.id) ?? [] });
+    a.push({
+      id: sp2.id, name: sp2.name,
+      sanctioned: Number(b?.sanctioned ?? 0), disbursed: Number(b?.disbursed ?? 0),
+      works: worksBySub.get(sp2.id) ?? [],
+    });
     subsByProj.set(sp2.project_id, a);
   }
-  const picker: PickerProject[] = (projects ?? []).map((p: any) => ({ id: p.id, name: p.name, subprojects: subsByProj.get(p.id) ?? [] }));
+  const picker: PickerProject[] = (projects ?? []).map((p: any) => {
+    const b = pB.get(p.id);
+    return {
+      id: p.id, name: p.name,
+      sanctioned: Number(b?.sanctioned ?? 0), disbursed: Number(b?.disbursed ?? 0),
+      subprojects: subsByProj.get(p.id) ?? [],
+    };
+  });
 
   // prefill from ?p=&s=&w= (direct "generate voucher" from a Projects work row)
   const prefill = sp.p ? { project_id: sp.p, subproject_id: sp.s ?? null, work_id: sp.w ?? null } : null;

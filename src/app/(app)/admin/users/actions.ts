@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import bcrypt from "bcryptjs";
 import { db } from "@/lib/db";
-import { requireRole, requireActiveDivision } from "@/lib/auth";
+import { requireRole, requireActiveDivision, isExec } from "@/lib/auth";
 import type { Role } from "@/lib/types";
 
 const DEFAULT_TEMP = "Forest@2026";
@@ -11,7 +11,7 @@ const str = (v: FormDataEntryValue | null) => {
   const t = String(v ?? "").trim();
   return t || null;
 };
-const ROLES: Role[] = ["admin", "dfo", "range_maker", "range_checker"];
+const ROLES: Role[] = ["admin", "dfo", "range_maker", "range_checker", "ceo_campa", "ccf"];
 function roleOf(v: FormDataEntryValue | null): Role {
   const r = String(v ?? "");
   return (ROLES as string[]).includes(r) ? (r as Role) : "range_maker";
@@ -35,9 +35,11 @@ export async function createUser(fd: FormData) {
   const password_hash = await bcrypt.hash(tempPw, 10);
 
   if (role === "super_admin") throw new Error("Super-admins cannot be created here.");
+  // CAMPA executives (CEO CAMPA / CCF) are cross-division read-only → no fixed division.
+  const division_id = isExec(role) ? null : await requireActiveDivision(admin);
   const { error } = await db().from("users").insert({
     full_name, email, phone: str(fd.get("phone")),
-    role, division_id: await requireActiveDivision(admin), range_id,
+    role, division_id, range_id,
     password_hash, must_change_password: true, is_active: true,
   });
   if (error) {

@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { getSession, scopeRangeIds, activeDivisionId } from "@/lib/auth";
+import { getSession, scopeRangeIds, activeDivisionId, isExec } from "@/lib/auth";
 import { TrackerClient, type TrackerProject } from "@/components/TrackerClient";
 
 export const dynamic = "force-dynamic";
@@ -49,5 +49,5 @@ export default async function TrackerPage() {
     tasks: tasksByProj.get(p.id) ?? [],
   }));
 
-  return <TrackerClient projects={tree} />;
+  return <TrackerClient projects={tree} readOnly={session ? isExec(session.role) : false} />;
 }

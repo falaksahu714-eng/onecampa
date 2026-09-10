@@ -19,7 +19,8 @@ export async function middleware(request: NextRequest) {
 
   if (session && (path === "/login" || path === "/")) {
     const url = request.nextUrl.clone();
-    url.pathname = "/finance/dashboard";
+    // CAMPA executives land on their all-district view; everyone else on the finance dashboard.
+    url.pathname = session.role === "ceo_campa" || session.role === "ccf" ? "/exec/dashboard" : "/finance/dashboard";
     url.search = "";
     return NextResponse.redirect(url);
   }

@@ -1,6 +1,6 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { requireSession } from "@/lib/auth";
+import { requireSession, isGlobalDivisionRole } from "@/lib/auth";
 import { getActiveDivision } from "@/lib/division";
 import { db } from "@/lib/db";
 import { Sidebar } from "@/components/Sidebar";
@@ -9,13 +9,16 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const session = await requireSession();
   const activeDivision = await getActiveDivision(session);
 
-  // super_admin gets a division switcher; with none picked, route them to the divisions hub.
+  // super_admin + CAMPA executives get a division switcher (they span all divisions).
   let divisions: { id: string; name: string; code: string | null }[] = [];
-  if (session.role === "super_admin") {
+  if (isGlobalDivisionRole(session.role)) {
     const { data } = await db().from("divisions").select("id,name,code").order("name");
     divisions = data ?? [];
-    const path = (await headers()).get("x-pathname") ?? "";
-    if (!activeDivision && !path.startsWith("/admin/divisions")) redirect("/admin/divisions");
+    // super_admin must pick a division to operate; execs default to their all-division dashboard.
+    if (session.role === "super_admin") {
+      const path = (await headers()).get("x-pathname") ?? "";
+      if (!activeDivision && !path.startsWith("/admin/divisions")) redirect("/admin/divisions");
+    }
   }
 
   return (

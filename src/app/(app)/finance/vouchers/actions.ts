@@ -15,6 +15,14 @@ async function rangeInScope(s: Session, rangeId: string): Promise<boolean> {
 
 export type ActionResult<T = undefined> = { ok: true; data?: T } | { ok: false; error: string };
 
+/** A voucher change moves money, so refresh every view that shows disbursed/released figures. */
+function revalidateFinance() {
+  revalidatePath("/finance/vouchers");
+  revalidatePath("/finance/projects");
+  revalidatePath("/finance/dashboard");
+  revalidatePath("/exec/dashboard");
+}
+
 function computeTotal(particulars: VoucherParticular[], labourAmount: number) {
   const part = particulars.reduce((s, p) => s + (Number(p.amount) || 0), 0);
   return part + (Number(labourAmount) || 0);
@@ -75,7 +83,7 @@ export async function raiseVoucher(payload: VoucherPayload): Promise<ActionResul
     n += 1;
     const challan_no = prefix + String(n).padStart(4, "0");
     const { data, error } = await supabase.from("vouchers").insert({ ...base, challan_no }).select("id").single();
-    if (!error) { revalidatePath("/finance/vouchers"); return { ok: true, data: data.id }; }
+    if (!error) { revalidateFinance(); return { ok: true, data: data.id }; }
     if (error.code !== "23505") return { ok: false, error: error.message };
   }
   return { ok: false, error: "Could not allocate a voucher number, please retry." };
@@ -100,7 +108,7 @@ export async function editVoucher(id: string, payload: VoucherPayload): Promise<
     total_amount: total, amount_words: rupeesWords(total),
   }).eq("id", id);
   if (error) return { ok: false, error: error.message };
-  revalidatePath("/finance/vouchers");
+  revalidateFinance();
   return { ok: true };
 }
 
@@ -117,7 +125,7 @@ export async function certifyVoucher(id: string): Promise<ActionResult> {
     status: "certified", certified_by: s.sub, certified_at: new Date().toISOString(), return_remark: null,
   }).eq("id", id);
   if (error) return { ok: false, error: error.message };
-  revalidatePath("/finance/vouchers");
+  revalidateFinance();
   return { ok: true };
 }
 
@@ -133,7 +141,7 @@ export async function passVoucher(id: string): Promise<ActionResult> {
     status: "passed", passed_by: s.sub, passed_at: new Date().toISOString(),
   }).eq("id", id);
   if (error) return { ok: false, error: error.message };
-  revalidatePath("/finance/vouchers");
+  revalidateFinance();
   return { ok: true };
 }
 
@@ -150,6 +158,6 @@ export async function returnVoucher(id: string, remark: string): Promise<ActionR
     certified_by: null, certified_at: null, passed_by: null, passed_at: null,
   }).eq("id", id);
   if (error) return { ok: false, error: error.message };
-  revalidatePath("/finance/vouchers");
+  revalidateFinance();
   return { ok: true };
 }

@@ -1,6 +1,6 @@
 import QRCode from "qrcode";
 import { db } from "@/lib/db";
-import { requireSession, activeDivisionId } from "@/lib/auth";
+import { requireSession, activeDivisionId, isGlobalDivisionRole } from "@/lib/auth";
 import { getDivision, forestDivisionLabel } from "@/lib/division";
 import { fmt } from "@/lib/utils";
 import { PrintButton } from "@/components/PrintButton";
@@ -22,7 +22,7 @@ export default async function VoucherPrintPage({ params }: { params: Promise<{ i
   const { data: v } = await supabase.from("vouchers").select("*").eq("id", id).maybeSingle();
   const inScope = !v ? false
     : session.role === "admin" ? true
-    : session.role === "super_admin" ? v.division_id === (await activeDivisionId(session))
+    : isGlobalDivisionRole(session.role) ? v.division_id === (await activeDivisionId(session))
     : v.division_id === session.division_id;
   if (!inScope) {
     return <div className="p-10 text-center text-black/50">Voucher not found or out of scope.</div>;

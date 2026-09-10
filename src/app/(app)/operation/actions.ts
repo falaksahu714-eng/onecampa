@@ -2,8 +2,13 @@
 
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
-import { requireSession, requireActiveDivision } from "@/lib/auth";
+import { requireSession, requireActiveDivision, isExec } from "@/lib/auth";
 import type { TrackStatus } from "@/lib/types";
+
+/** CAMPA executives are read-only everywhere, including the work tracker. */
+function assertCanTrack(role: import("@/lib/types").Role) {
+  if (isExec(role)) throw new Error("This account is read-only.");
+}
 
 export async function setWorkStatus(input: {
   work_key: string; work_id?: string | null; task_id?: string | null;
@@ -11,6 +16,7 @@ export async function setWorkStatus(input: {
   status: TrackStatus; percent: number; reason?: string | null;
 }) {
   const s = await requireSession(); // any authenticated user in the division can track
+  assertCanTrack(s.role);
   const divisionId = await requireActiveDivision(s);
   const { error } = await db().from("tracker_status").upsert({
     division_id: divisionId, range_id: s.range_id,
@@ -26,6 +32,7 @@ export async function setWorkStatus(input: {
 
 export async function addTask(project_id: string, name: string) {
   const s = await requireSession();
+  assertCanTrack(s.role);
   if (!name.trim()) throw new Error("Task name required.");
   const divisionId = await requireActiveDivision(s);
   const { error } = await db().from("tracker_tasks").insert({
@@ -37,6 +44,7 @@ export async function addTask(project_id: string, name: string) {
 
 export async function deleteTask(id: string) {
   const s = await requireSession();
+  assertCanTrack(s.role);
   const divisionId = await requireActiveDivision(s);
   await db().from("tracker_status").delete().eq("work_key", "task:" + id).eq("division_id", divisionId);
   const { error } = await db().from("tracker_tasks").delete().eq("id", id).eq("division_id", divisionId);
