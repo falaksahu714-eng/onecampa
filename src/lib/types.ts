@@ -1,5 +1,7 @@
 export type Role = "super_admin" | "admin" | "dfo" | "range_maker" | "range_checker" | "ceo_campa" | "ccf";
 export type VoucherStatus = "raised" | "certified" | "passed" | "returned";
+export type ClarificationAudience = "dfo" | "range" | "admin" | "exec";
+export type ClarificationStatus = "open" | "resolved";
 export type WorkCategory = "labour" | "material" | "composite";
 export type TrackStatus =
   | "not_started" | "in_progress" | "on_hold" | "delayed" | "completed";

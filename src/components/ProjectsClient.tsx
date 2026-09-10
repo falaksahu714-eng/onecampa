@@ -181,6 +181,9 @@ export function ProjectsClient({ projects, canEdit }: { projects: ProjectNode[];
                     </div>
                     <div className="text-[10px] text-black/45">disbursed {fmtL(disb)} · {fmtL(sanc - disb)} left</div>
                   </div>
+                  <a href={`/clarifications?project=${p.id}`} onClick={(e) => e.stopPropagation()}
+                    title="Ask a clarification about this project"
+                    className="shrink-0 self-center rounded-lg px-2 py-1 text-lg hover:bg-forest-tint">💬</a>
                   {canEdit && (
                     <div className="flex shrink-0 gap-1">
                       <Button size="sm" variant="outline" onClick={() => setDialog({ t: "subproject", projectId: p.id })}>＋</Button>

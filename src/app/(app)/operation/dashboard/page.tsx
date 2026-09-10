@@ -2,6 +2,8 @@ import { db } from "@/lib/db";
 import { getSession, activeDivisionId } from "@/lib/auth";
 import { getDivision } from "@/lib/division";
 import { Card, Badge } from "@/components/ui";
+import { BarChart, LineChart, HBarChart, ChartCard, type Point } from "@/components/Charts";
+import { fmtL } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
@@ -9,6 +11,17 @@ const STATUS_STYLE: Record<string, string> = {
   not_started: "bg-gray-100 text-gray-600", in_progress: "bg-blue-100 text-blue-800",
   on_hold: "bg-amber-100 text-amber-800", delayed: "bg-red-100 text-red-800", completed: "bg-green-100 text-green-800",
 };
+const HEX = { completed: "#16a34a", in_progress: "#2563eb", on_hold: "#d97706", delayed: "#dc2626", not_started: "#9ca3af" } as const;
+
+/** [today-(n-1) … today] as midnight dates. */
+function lastNDays(n: number): Date[] {
+  const out: Date[] = [];
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  for (let i = n - 1; i >= 0; i--) { const d = new Date(today); d.setDate(today.getDate() - i); out.push(d); }
+  return out;
+}
+const dayKey = (d: Date) => d.toISOString().slice(0, 10);
+const shortLabel = (d: Date) => `${d.getDate()}/${d.getMonth() + 1}`;
 
 export default async function OpsDashboardPage() {
   const session = await getSession();
@@ -16,9 +29,10 @@ export default async function OpsDashboardPage() {
   const divisionId = (await activeDivisionId(session)) ?? "";
   const division = await getDivision(divisionId);
 
-  const [{ count: totalWorks }, { data: statuses }] = await Promise.all([
+  const [{ count: totalWorks }, { data: statuses }, { data: vouchers }] = await Promise.all([
     supabase.from("works").select("id", { count: "exact", head: true }).eq("division_id", divisionId),
     supabase.from("tracker_status").select("status,percent,reason,work_name,project_name,updated_at").eq("division_id", divisionId),
+    supabase.from("vouchers").select("total_amount,status,created_at").eq("division_id", divisionId).neq("status", "returned"),
   ]);
 
   const st = statuses ?? [];
@@ -28,6 +42,34 @@ export default async function OpsDashboardPage() {
   const untracked = Math.max(0, (totalWorks ?? 0) - tracked);
   const avg = tracked ? Math.round(st.reduce((s: number, x: any) => s + (x.percent || 0), 0) / tracked) : 0;
   const blockers = st.filter((x: any) => (x.status === "delayed" || x.status === "on_hold" || x.status === "in_progress") && x.reason).slice(0, 8);
+
+  // ---- chart series ----
+  // works completed per day + cumulative (from tracker_status.updated_at where status = completed)
+  const completedByDay = new Map<string, number>();
+  for (const x of st as any[]) {
+    if (x.status !== "completed" || !x.updated_at) continue;
+    const k = String(x.updated_at).slice(0, 10);
+    completedByDay.set(k, (completedByDay.get(k) ?? 0) + 1);
+  }
+  const days14 = lastNDays(14);
+  const perDay: Point[] = days14.map((d) => ({ label: shortLabel(d), value: completedByDay.get(dayKey(d)) ?? 0 }));
+  const days30 = lastNDays(30);
+  let run = 0;
+  const cumulativeDone: Point[] = days30.map((d) => { run += completedByDay.get(dayKey(d)) ?? 0; return { label: shortLabel(d), value: run }; });
+
+  // status distribution
+  const statusDist: (Point & { color?: string })[] = (["completed", "in_progress", "on_hold", "delayed", "not_started"] as const)
+    .map((s) => ({ label: s.replace("_", " "), value: s === "not_started" ? untracked + by("not_started") : by(s), color: HEX[s] }));
+
+  // cumulative disbursement over 30 days (vouchers.created_at)
+  const disbByDay = new Map<string, number>();
+  for (const v of (vouchers ?? []) as any[]) {
+    if (!v.created_at) continue;
+    const k = String(v.created_at).slice(0, 10);
+    disbByDay.set(k, (disbByDay.get(k) ?? 0) + Number(v.total_amount || 0));
+  }
+  let dRun = 0;
+  const cumulativeDisb: Point[] = days30.map((d) => { dRun += disbByDay.get(dayKey(d)) ?? 0; return { label: shortLabel(d), value: Math.round(dRun) }; });
 
   const kpis = [
     { k: "Total works", v: totalWorks ?? 0, tint: "bg-forest-tint text-forest-dark" },
@@ -52,6 +94,21 @@ export default async function OpsDashboardPage() {
             <div className="text-2xl font-extrabold text-forest-dark">{k.v}</div>
           </Card>
         ))}
+      </div>
+
+      <div className="mb-6 grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <ChartCard title="Works completed — cumulative" subtitle="last 30 days">
+          <LineChart data={cumulativeDone} unit=" works" />
+        </ChartCard>
+        <ChartCard title="Works completed per day" subtitle="last 14 days">
+          <BarChart data={perDay} unit=" works" />
+        </ChartCard>
+        <ChartCard title="Work status mix" subtitle="all tracked + untracked works">
+          <HBarChart data={statusDist} />
+        </ChartCard>
+        <ChartCard title="Disbursement — cumulative" subtitle={`last 30 days · total ${fmtL(cumulativeDisb.at(-1)?.value ?? 0)}`}>
+          <LineChart data={cumulativeDisb} color="#2563eb" />
+        </ChartCard>
       </div>
 
       <Card className="p-5">

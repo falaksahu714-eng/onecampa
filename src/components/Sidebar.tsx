@@ -26,6 +26,8 @@ const FINANCE = [
 const OPERATION = [
   { href: "/operation/dashboard", label: "Ops Dashboard", icon: "📈" },
   { href: "/operation/tracker", label: "Work Tracker", icon: "🛠️" },
+  { href: "/operation/compartments", label: "Compartments", icon: "🌲" },
+  { href: "/clarifications", label: "Clarifications", icon: "💬" },
 ];
 const ADMIN = [
   { href: "/admin/users", label: "Users & Logins", icon: "👥" },
