@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Card, Badge, Modal, Field, Input, Select } from "@/components/ui";
+import { useToast, useConfirm, usePrompt } from "@/components/feedback";
 import type { TrackStatus } from "@/lib/types";
 import { setWorkStatus, addTask, deleteTask } from "@/app/(app)/operation/actions";
 
@@ -26,6 +27,9 @@ type Editing = { work_key: string; work_id?: string; task_id?: string; names: { 
 
 export function TrackerClient({ projects, readOnly = false }: { projects: TrackerProject[]; readOnly?: boolean }) {
   const router = useRouter();
+  const toast = useToast();
+  const confirm = useConfirm();
+  const prompt = usePrompt();
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [editing, setEditing] = useState<Editing>(null);
   const [busy, setBusy] = useState(false);
@@ -37,12 +41,13 @@ export function TrackerClient({ projects, readOnly = false }: { projects: Tracke
   }
 
   async function newTask(projectId: string) {
-    const name = prompt("Task name?"); if (!name) return;
-    try { await addTask(projectId, name); router.refresh(); } catch (e: any) { alert(e.message); }
+    const name = await prompt({ title: "New task", label: "Task name", placeholder: "e.g. Nursery raising" }); if (!name) return;
+    try { await addTask(projectId, name); toast.success("Task added"); router.refresh(); } catch (e: any) { toast.error(e.message); }
   }
   async function rmTask(id: string) {
-    if (!confirm("Delete this task?")) return;
-    try { await deleteTask(id); router.refresh(); } catch (e: any) { alert(e.message); }
+    const ok = await confirm({ title: "Delete this task?", confirmText: "Delete", danger: true });
+    if (!ok) return;
+    try { await deleteTask(id); toast.success("Task deleted"); router.refresh(); } catch (e: any) { toast.error(e.message); }
   }
 
   async function save(status: TrackStatus, percent: number, reason: string) {
@@ -54,8 +59,8 @@ export function TrackerClient({ projects, readOnly = false }: { projects: Tracke
         project_name: editing.names.project ?? null, subproject_name: editing.names.subproject ?? null, work_name: editing.names.work ?? null,
         status, percent, reason,
       });
-      setEditing(null); router.refresh();
-    } catch (e: any) { alert(e.message); } finally { setBusy(false); }
+      setEditing(null); toast.success("Status updated"); router.refresh();
+    } catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
   }
 
   return (

@@ -56,7 +56,7 @@ export default async function StatusPage({ params }: { params: Promise<{ id: str
       <div className="mx-auto max-w-md">
         <div className="mb-3 flex items-center gap-2 pt-4">
           <div className="grid h-9 w-9 place-items-center rounded-lg bg-forest text-xl">🌿</div>
-          <div className="font-extrabold text-forest-dark">Forest Finance · Live Voucher Status</div>
+          <div className="font-extrabold text-forest-dark">CAMPA One · Live Voucher Status</div>
         </div>
         <div className="rounded-2xl bg-white p-6 shadow">
           <div className="mb-1 text-xs text-black/50">IX-59 Voucher</div>
@@ -106,7 +106,7 @@ export default async function StatusPage({ params }: { params: Promise<{ id: str
             </div>
           )}
         </div>
-        <p className="mt-3 text-center text-[11px] text-black/40">Scan verified against the live Forest Finance ledger.</p>
+        <p className="mt-3 text-center text-[11px] text-black/40">Scan verified against the live CAMPA One ledger.</p>
       </div>
     </main>
   );

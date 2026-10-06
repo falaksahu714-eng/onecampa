@@ -18,9 +18,9 @@ const CATS = new Set(["labour", "material", "composite"]);
 
 /** Whole-PDF extraction (this offline script has no serverless timeout), which
  *  preserves the coupe→year→work hierarchy. Large scanned PDFs auto-use the File API. */
-async function extractPdf(path: string): Promise<ExtractedProject[]> {
+async function extractPdf(path: string, ranges?: string[]): Promise<ExtractedProject[]> {
   const t = Date.now();
-  const r = await extractFromPdfBytes(readFileSync(path));
+  const r = await extractFromPdfBytes(readFileSync(path), ranges);
   process.stdout.write(`    extracted in ${((Date.now() - t) / 1000).toFixed(0)}s\n`);
   return r.projects;
 }
@@ -90,10 +90,13 @@ import { basename, dirname } from "path";
     if (statSync(folder).isFile()) { pdfs = [basename(folder)]; folder = dirname(folder); }
     else pdfs = readdirSync(folder).filter((f) => f.toLowerCase().endsWith(".pdf")).sort();
   }
-  const { data: div } = await db.from("divisions").select("id").eq("code", "KWD").single();
-  const { data: admin } = await db.from("users").select("id").eq("role", "admin").limit(1).maybeSingle();
-  const { data: ranges } = await db.from("ranges").select("id,name").eq("division_id", div!.id);
+  const code = (flags.find((f) => f.startsWith("--division="))?.split("=")[1] || "KWD").toUpperCase();
+  const { data: div } = await db.from("divisions").select("id").eq("code", code).single();
+  if (!div) { console.error(`✗ Division ${code} not found — seed it first.`); process.exit(1); }
+  const { data: admin } = await db.from("users").select("id").eq("role", "admin").eq("division_id", div.id).limit(1).maybeSingle();
+  const { data: ranges } = await db.from("ranges").select("id,name").eq("division_id", div.id);
   const rangeByName = new Map((ranges ?? []).map((r: any) => [r.name, r.id]));
+  const rangeNames = (ranges ?? []).map((r: any) => r.name);
 
   // skip PDFs already imported (by source_pdf)
   if (skipDone) {
@@ -111,8 +114,8 @@ import { basename, dirname } from "path";
   for (const f of pdfs) {
     console.log(`▸ ${f}`);
     try {
-      const projects = await extractPdf(join(folder, f));
-      const { imported, workCount } = await insertProjects(projects, div!.id, admin?.id ?? null, f, rangeByName);
+      const projects = await extractPdf(join(folder, f), rangeNames);
+      const { imported, workCount } = await insertProjects(projects, div.id, admin?.id ?? null, f, rangeByName);
       console.log(`  ✓ ${imported} projects, ${workCount} works\n`);
       totProj += imported; totWork += workCount;
     } catch (e: any) { console.warn(`  ✗ ${f}: ${e.message}\n`); }

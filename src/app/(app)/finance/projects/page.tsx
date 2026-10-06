@@ -1,10 +1,11 @@
 import { db } from "@/lib/db";
-import { getSession, scopeRangeIds, activeDivisionId } from "@/lib/auth";
+import { getSession, scopeRangeIds, activeDivisionId, isGlobalDivisionRole } from "@/lib/auth";
 import { ProjectsClient, type ProjectNode } from "@/components/ProjectsClient";
 
 export const dynamic = "force-dynamic";
 
-export default async function ProjectsPage() {
+export default async function ProjectsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  const sp = await searchParams;
   const session = await getSession();
   const supabase = db();
   const divisionId = (await activeDivisionId(session)) ?? "";
@@ -63,5 +64,22 @@ export default async function ProjectsPage() {
 
   const canEdit = session?.role === "admin" || session?.role === "dfo" || session?.role === "range_maker";
 
-  return <ProjectsClient projects={tree} canEdit={canEdit} />;
+  // super_admin / CAMPA execs can switch division right from the filter bar
+  const canSwitchDivision = !!session && isGlobalDivisionRole(session.role);
+  let divisions: { id: string; name: string; code: string | null }[] = [];
+  if (canSwitchDivision) {
+    const { data } = await supabase.from("divisions").select("id,name,code").order("name");
+    divisions = data ?? [];
+  }
+
+  return (
+    <ProjectsClient
+      projects={tree}
+      canEdit={canEdit}
+      divisions={divisions}
+      activeDivisionId={divisionId || null}
+      canSwitchDivision={canSwitchDivision}
+      initialRange={sp.range ?? null}
+    />
+  );
 }

@@ -7,7 +7,7 @@ export function Button({
   variant?: "solid" | "outline" | "ghost" | "danger";
   size?: "sm" | "md";
 }) {
-  const base = "inline-flex items-center justify-center gap-1.5 rounded-lg font-semibold transition disabled:opacity-50 disabled:pointer-events-none";
+  const base = "inline-flex items-center justify-center gap-1.5 rounded-lg font-semibold transition outline-none focus-visible:ring-2 focus-visible:ring-forest/40 focus-visible:ring-offset-1 disabled:opacity-50 disabled:pointer-events-none";
   const sizes = { sm: "px-2.5 py-1 text-xs", md: "px-4 py-2 text-sm" };
   const variants = {
     solid: "bg-forest text-white hover:bg-forest-dark",
@@ -70,9 +70,19 @@ export function Field({ label, children }: { label: string; children: React.Reac
 export function Select({ className, ...props }: React.SelectHTMLAttributes<HTMLSelectElement>) {
   return (
     <select
-      className={cn("w-full rounded-lg border border-black/10 bg-white px-3 py-2 text-sm outline-none focus:border-forest", className)}
+      className={cn("w-full rounded-lg border border-black/10 bg-white px-3 py-2 text-sm outline-none focus:border-forest focus:ring-2 focus:ring-forest/20", className)}
       {...props}
     />
+  );
+}
+
+/** Inline loading spinner — inherits text color via currentColor. */
+export function Spinner({ className }: { className?: string }) {
+  return (
+    <svg className={cn("h-4 w-4 animate-spin", className)} viewBox="0 0 24 24" fill="none" aria-hidden>
+      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+      <path className="opacity-90" fill="currentColor" d="M4 12a8 8 0 0 1 8-8V0C5.37 0 0 5.37 0 12h4z" />
+    </svg>
   );
 }
 

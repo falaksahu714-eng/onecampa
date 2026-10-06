@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Card, Badge, Modal, Field, Input, Select } from "@/components/ui";
 import { CLARIFY_AUDIENCES } from "@/lib/clarify";
@@ -25,22 +25,61 @@ export function ClarificationsClient({
   const [showNew, setShowNew] = useState(!!preselectProject && canCreate);
   const [reply, setReply] = useState("");
   const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  // optimistic messages, keyed by thread id, cleared once the server data catches up
+  const [pending, setPending] = useState<Record<string, ThreadMsg[]>>({});
+  const tmpId = useRef(0);
+  const bottomRef = useRef<HTMLDivElement>(null);
+
+  // thread-list search + status filter
+  const [tq, setTq] = useState("");
+  const [tStatus, setTStatus] = useState<"all" | "open" | "resolved">("all");
 
   const selected = useMemo(() => threads.find((t) => t.id === selId) ?? null, [threads, selId]);
+  const selPending = selected ? pending[selected.id] ?? [] : [];
+
+  const shownThreads = useMemo(() => {
+    const q = tq.trim().toLowerCase();
+    return threads.filter((t) =>
+      (tStatus === "all" || t.status === tStatus) &&
+      (!q || (t.subject + " " + (t.project_name ?? "")).toLowerCase().includes(q))
+    );
+  }, [threads, tq, tStatus]);
+
+  // once the selected thread's server messages change (after a refresh), drop its optimistic bubbles
+  useEffect(() => {
+    if (!selected) return;
+    setPending((p) => (p[selected.id]?.length ? { ...p, [selected.id]: [] } : p));
+  }, [selected?.id, selected?.messages.length]);
+
+  // keep the conversation pinned to the latest message
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [selected?.id, selected?.messages.length, selPending.length]);
 
   async function send() {
-    if (!selected || !reply.trim()) return;
-    setBusy(true);
-    const res = await postReply(selected.id, reply);
+    if (!selected || !reply.trim() || busy) return;
+    const body = reply.trim();
+    const tid = selected.id;
+    const temp: ThreadMsg = {
+      id: `temp-${tmpId.current++}`, body, created_at: new Date().toISOString(), sender_name: "You", mine: true,
+    };
+    setPending((p) => ({ ...p, [tid]: [...(p[tid] ?? []), temp] }));
+    setReply(""); setErr(null); setBusy(true);
+    const res = await postReply(tid, body);
     setBusy(false);
-    if (!res.ok) { alert(res.error); return; }
-    setReply(""); router.refresh();
+    if (!res.ok) {
+      setPending((p) => ({ ...p, [tid]: (p[tid] ?? []).filter((m) => m.id !== temp.id) }));
+      setErr(res.error || "Couldn't send — try again."); setReply(body);
+      return;
+    }
+    router.refresh();
   }
   async function toggleResolved(t: ThreadVM) {
-    setBusy(true);
+    setBusy(true); setErr(null);
     const res = await setResolved(t.id, t.status !== "resolved");
     setBusy(false);
-    if (!res.ok) { alert(res.error); return; }
+    if (!res.ok) { setErr(res.error || "Couldn't update status."); return; }
     router.refresh();
   }
 
@@ -60,8 +99,19 @@ export function ClarificationsClient({
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[320px_1fr]">
           {/* thread list */}
           <div className="space-y-2">
-            {threads.map((t) => (
-              <button key={t.id} onClick={() => setSelId(t.id)}
+            <Input placeholder="Search threads…" value={tq} onChange={(e) => setTq(e.target.value)} />
+            <div className="flex gap-1">
+              {(["all", "open", "resolved"] as const).map((s) => (
+                <button key={s} onClick={() => setTStatus(s)}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-semibold capitalize transition ${tStatus === s ? "bg-forest text-white" : "bg-white text-black/55 hover:bg-forest-tint"}`}>
+                  {s}
+                </button>
+              ))}
+            </div>
+            {shownThreads.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-black/10 p-6 text-center text-xs text-black/40">No matching threads.</div>
+            ) : shownThreads.map((t) => (
+              <button key={t.id} onClick={() => { setSelId(t.id); setErr(null); }}
                 className={`w-full rounded-xl border p-3 text-left transition ${selId === t.id ? "border-forest bg-forest-tint" : "border-black/5 bg-white hover:bg-black/[.02]"}`}>
                 <div className="flex items-center gap-2">
                   <span className="flex-1 truncate font-semibold text-forest-dark">{t.subject}</span>
@@ -93,22 +143,32 @@ export function ClarificationsClient({
               </div>
 
               <div className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
-                {selected.messages.map((m) => (
-                  <div key={m.id} className={`flex ${m.mine ? "justify-end" : "justify-start"}`}>
-                    <div className={`max-w-[75%] rounded-2xl px-3.5 py-2 text-sm ${m.mine ? "bg-forest text-white" : "bg-black/[.05] text-black"}`}>
-                      {!m.mine && <div className="mb-0.5 text-[11px] font-semibold text-forest-dark">{m.sender_name}</div>}
-                      <div className="whitespace-pre-wrap break-words">{m.body}</div>
-                      <div className={`mt-0.5 text-[10px] ${m.mine ? "text-white/60" : "text-black/40"}`}>{when(m.created_at)}</div>
+                {selected.messages.length === 0 && selPending.length === 0 && (
+                  <div className="grid h-full place-items-center text-sm text-black/35">No messages yet — start the conversation.</div>
+                )}
+                {[...selected.messages, ...selPending].map((m) => {
+                  const sending = m.id.startsWith("temp-");
+                  return (
+                    <div key={m.id} className={`flex ${m.mine ? "justify-end" : "justify-start"}`}>
+                      <div className={`max-w-[75%] rounded-2xl px-3.5 py-2 text-sm ${m.mine ? "bg-forest text-white" : "bg-black/[.05] text-black"} ${sending ? "opacity-60" : ""}`}>
+                        {!m.mine && <div className="mb-0.5 text-[11px] font-semibold text-forest-dark">{m.sender_name}</div>}
+                        <div className="whitespace-pre-wrap break-words">{m.body}</div>
+                        <div className={`mt-0.5 text-[10px] ${m.mine ? "text-white/60" : "text-black/40"}`}>{sending ? "sending…" : when(m.created_at)}</div>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
+                <div ref={bottomRef} />
               </div>
 
+              {err && <div className="mx-4 mb-1 rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-700">{err}</div>}
+
               {selected.canPost ? (
-                <div className="flex items-center gap-2 border-t border-black/5 px-4 py-3">
-                  <Input value={reply} onChange={(e) => setReply(e.target.value)} placeholder="Write a reply…"
+                <div className="flex items-end gap-2 border-t border-black/5 px-4 py-3">
+                  <textarea value={reply} onChange={(e) => setReply(e.target.value)} placeholder="Write a reply…  (Enter to send, Shift+Enter for a new line)" rows={1}
+                    className="max-h-32 min-h-[40px] w-full resize-none rounded-lg border border-black/10 bg-white px-3 py-2 text-sm outline-none focus:border-forest focus:ring-2 focus:ring-forest/20"
                     onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} />
-                  <Button disabled={busy || !reply.trim()} onClick={send}>{busy ? "…" : "Send"}</Button>
+                  <Button disabled={busy || !reply.trim()} onClick={send}>{busy ? "Sending…" : "Send"}</Button>
                 </div>
               ) : (
                 <div className="border-t border-black/5 px-4 py-3 text-center text-xs text-black/40">Read-only — you cannot reply to this thread.</div>
@@ -135,18 +195,19 @@ function NewThread({
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [aud, setAud] = useState<Set<string>>(new Set(["dfo", "range", "admin"]));
+  const [nErr, setNErr] = useState<string | null>(null);
 
   function toggle(v: string) {
     setAud((prev) => { const n = new Set(prev); n.has(v) ? n.delete(v) : n.add(v); return n; });
   }
   async function submit() {
-    if (!subject.trim()) { alert("Subject is required."); return; }
-    if (!body.trim()) { alert("Message is required."); return; }
-    if (aud.size === 0) { alert("Choose at least one audience."); return; }
-    setBusy(true);
+    if (!subject.trim()) { setNErr("Subject is required."); return; }
+    if (!body.trim()) { setNErr("Message is required."); return; }
+    if (aud.size === 0) { setNErr("Choose at least one audience."); return; }
+    setNErr(null); setBusy(true);
     const res = await createClarification({ project_id: projectId || null, subject, audience: [...aud], body });
     setBusy(false);
-    if (!res.ok) { alert(res.error); return; }
+    if (!res.ok) { setNErr(res.error || "Couldn't start the thread."); return; }
     onDone(res.data!);
   }
   return (
@@ -175,6 +236,7 @@ function NewThread({
           <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={4}
             className="w-full rounded-xl border border-black/10 px-3 py-2 text-sm outline-none focus:border-forest" placeholder="Type your question…" />
         </Field>
+        {nErr && <div className="rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-700">{nErr}</div>}
         <div className="flex justify-end gap-2">
           <Button variant="outline" onClick={onClose}>Cancel</Button>
           <Button disabled={busy} onClick={submit}>{busy ? "Sending…" : "Start thread"}</Button>

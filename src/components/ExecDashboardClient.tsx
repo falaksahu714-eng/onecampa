@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Card, Select } from "@/components/ui";
+import { ChartCard, BarChart, HBarChart, type Point } from "@/components/Charts";
 import { fmt, fmtL } from "@/lib/utils";
 import { switchDivision } from "@/app/(app)/actions";
 
@@ -68,6 +69,15 @@ export function ExecDashboardClient({ rows }: { rows: DivisionRow[] }) {
     });
     return copy;
   }, [visible, sort]);
+
+  // per-district chart series (sorted desc), respecting the district selection
+  const mk = (key: keyof DivisionRow): Point[] =>
+    [...visible]
+      .map((r) => ({ label: r.code ?? r.name, value: Math.round(Number(r[key]) || 0), hint: r.name }))
+      .sort((a, b) => b.value - a.value);
+  const utilData: Point[] = [...visible]
+    .map((r) => ({ label: r.code ?? r.name, value: pct(r.disbursed, r.sanctioned), hint: r.name }))
+    .sort((a, b) => b.value - a.value);
 
   const scopeLabel = allSelected ? "all districts" : `${selected.size} of ${rows.length} districts`;
   const kpis = [
@@ -135,6 +145,27 @@ export function ExecDashboardClient({ rows }: { rows: DivisionRow[] }) {
                   </Card>
                 ))}
               </div>
+              <div className="mb-6 grid grid-cols-1 gap-4 lg:grid-cols-2">
+                <ChartCard title="Sanctioned by district" subtitle="Total sanctioned (₹)">
+                  <HBarChart data={mk("sanctioned")} valueFmt={fmtL} />
+                </ChartCard>
+                <ChartCard title="Disbursed by district" subtitle="Released so far (₹)">
+                  <HBarChart data={mk("disbursed")} valueFmt={fmtL} />
+                </ChartCard>
+                <ChartCard title="Utilisation by district" subtitle="Disbursed ÷ sanctioned">
+                  <HBarChart data={utilData} unit="%" />
+                </ChartCard>
+                <ChartCard title="Avg execution progress" subtitle="Work-tracker % per district">
+                  <HBarChart data={mk("avgProgress")} unit="%" />
+                </ChartCard>
+                <ChartCard title="Projects by district" subtitle="Count of projects">
+                  <BarChart data={mk("projects")} />
+                </ChartCard>
+                <ChartCard title="Pending vouchers by district" subtitle="Raised + certified, awaiting pass">
+                  <HBarChart data={mk("pending")} />
+                </ChartCard>
+              </div>
+
               <Card className="p-5">
                 <h2 className="mb-1 font-bold text-forest-dark">Utilisation by district</h2>
                 <p className="mb-3 text-xs text-black/40">Click a district to open its projects →</p>

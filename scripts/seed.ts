@@ -108,7 +108,52 @@ const SURAJPUR: DivisionConfig = {
   ],
 };
 
-const CONFIGS: Record<string, DivisionConfig> = { KWD: KAWARDHA, SUR: SURAJPUR };
+// ---- Raigarh (RAI) — DEMO division onboarded to showcase multi-division + PDF extraction ----
+// Org tree mirrors Surajpur's shape so the shared Surajpur compartment/coupe PDFs map cleanly
+// (see load_compartments.ts RAI config). Officers use clearly-demo @forestfinance.in emails.
+const RAIGARH: DivisionConfig = {
+  division: { name: "Raigarh Division", name_hi: "रायगढ़ वनमंडल", code: "RAI" },
+  subDivisions: [
+    { name: "Sub Division Raigarh", ranges: ["Raigarh", "Dharamjaigarh", "Kharsia"] },
+    { name: "Sub Division Gharghoda", ranges: ["Gharghoda"] },
+    { name: "Sub Division Lailunga", ranges: ["Lailunga", "Baramkela"] },
+  ],
+  officers: [
+    { full_name: "Raigarh Division Admin", email: "admin.raigarh@forestfinance.in", phone: "9000010001", role: "admin" },
+    { full_name: "DFO Raigarh", email: "dfo.raigarh@forestfinance.in", phone: "9000010002", role: "dfo" },
+    { full_name: "RFO Raigarh (Maker)", email: "rfo.raigarh@forestfinance.in", phone: "9000010003", role: "range_maker", range: "Raigarh" },
+    { full_name: "SDO Raigarh (Checker)", email: "sdo.raigarh@forestfinance.in", phone: "9000010004", role: "range_checker", range: "Raigarh" },
+  ],
+};
+
+// ---- Bastar (BAS) — DEMO division; DFO + SDO logins (plus admin + RFO for the voucher chain) ----
+const BASTAR: DivisionConfig = {
+  division: { name: "Bastar Division", name_hi: "बस्तर वनमंडल", code: "BAS" },
+  subDivisions: [
+    { name: "Sub Division Jagdalpur", ranges: ["Jagdalpur", "Bastar", "Bakawand"] },
+    { name: "Sub Division Darbha", ranges: ["Darbha", "Tokapal"] },
+  ],
+  officers: [
+    { full_name: "Bastar Division Admin", email: "admin.bastar@forestfinance.in", phone: "9000020001", role: "admin" },
+    { full_name: "DFO Bastar", email: "dfo.bastar@forestfinance.in", phone: "9000020002", role: "dfo" },
+    { full_name: "RFO Jagdalpur (Maker)", email: "rfo.bastar@forestfinance.in", phone: "9000020003", role: "range_maker", range: "Jagdalpur" },
+    { full_name: "SDO Jagdalpur (Checker)", email: "sdo.bastar@forestfinance.in", phone: "9000020004", role: "range_checker", range: "Jagdalpur" },
+  ],
+};
+
+// ---- Dantewada (DAN) — CAMPA APO 2026-27 coupe/budget PDFs (Chhattisgarh) ----
+// Seeded with org tree only (no officer roster was supplied) — add logins later in
+// Admin → Users. Range leaf names are plain (like Surajpur) so Gemini maps the Hindi
+// PDF range names onto them (गीदम→Geedam, बारसूर→Barsur, दन्तेवाड़ा→Dantewada, बचेली→Bacheli).
+const DANTEWADA: DivisionConfig = {
+  division: { name: "Dantewada Division", name_hi: "दन्तेवाड़ा वनमंडल", code: "DAN" },
+  subDivisions: [
+    { name: "Sub Division Dantewada", ranges: ["Dantewada", "Bacheli", "Geedam", "Barsur"] },
+  ],
+  officers: [],
+};
+
+const CONFIGS: Record<string, DivisionConfig> = { KWD: KAWARDHA, SUR: SURAJPUR, RAI: RAIGARH, BAS: BASTAR, DAN: DANTEWADA };
 
 function pickConfig(): DivisionConfig {
   const arg = process.argv.find((a) => a.startsWith("--division="));

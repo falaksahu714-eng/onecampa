@@ -13,7 +13,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Forest Finance",
+  title: "CAMPA One",
   description: "CAMPA / IX-59 voucher & sanction system for Chhattisgarh Forest Divisions",
 };
 

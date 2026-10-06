@@ -21,6 +21,7 @@ const FINANCE = [
   { href: "/finance/projects", label: "Projects", icon: "📁" },
   { href: "/finance/upload", label: "Upload PDF", icon: "📄" },
   { href: "/finance/vouchers", label: "Vouchers (IX-59)", icon: "🧾" },
+  { href: "/finance/vendors", label: "Vendors / Payees", icon: "🏷️" },
   { href: "/finance/sanctions", label: "Sanction Letters", icon: "📜" },
 ];
 const OPERATION = [
@@ -40,18 +41,26 @@ const SUPER_ADMIN_EXTRA = [
 
 const KEY = "ff_sidebar_collapsed";
 
-export function Sidebar({ session, divisionName, divisions, activeDivisionId }: {
+export function Sidebar({ session, divisionName, divisions, activeDivisionId, mobileOpen = false, onNavigate }: {
   session: Session;
   divisionName: string | null;
   divisions: { id: string; name: string; code: string | null }[];
   activeDivisionId: string | null;
+  mobileOpen?: boolean;
+  onNavigate?: () => void;
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(false); // desktop-only collapse
   const [ready, setReady] = useState(false);
   const isSuper = session.role === "super_admin";
   const isExec = session.role === "ceo_campa" || session.role === "ccf";
+  const canManageVendors = isSuper || session.role === "admin" || session.role === "dfo";
+  const financeItems = (isExec ? FINANCE.filter((f) => f.href !== "/finance/upload") : FINANCE)
+    .filter((f) => f.href !== "/finance/vendors" || canManageVendors);
+
+  // label/section visibility: hidden ONLY on desktop when collapsed (mobile drawer always expanded)
+  const lbl = cn(collapsed && "lg:hidden");
 
   async function onSwitchDivision(e: React.ChangeEvent<HTMLSelectElement>) {
     const id = e.target.value;
@@ -76,18 +85,18 @@ export function Sidebar({ session, divisionName, divisions, activeDivisionId }: 
 
   const Section = ({ title, items }: { title: string; items: typeof FINANCE }) => (
     <div className="mb-4">
-      {!collapsed && <div className="mb-1 px-3 text-[10px] font-bold uppercase tracking-wider text-white/40">{title}</div>}
+      <div className={cn("mb-1 px-3 text-[10px] font-bold uppercase tracking-wider text-white/40", lbl)}>{title}</div>
       {items.map((it) => {
         const active = pathname.startsWith(it.href);
         return (
-          <Link key={it.href} href={it.href} title={collapsed ? it.label : undefined}
+          <Link key={it.href} href={it.href} onClick={onNavigate} title={it.label}
             className={cn(
-              "flex items-center rounded-lg py-2 text-sm font-medium transition",
-              collapsed ? "justify-center px-0" : "gap-2.5 px-3",
+              "flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition",
+              collapsed && "lg:justify-center lg:gap-0 lg:px-0",
               active ? "bg-white/15 text-white" : "text-white/70 hover:bg-white/10 hover:text-white"
             )}>
             <span className="text-base leading-none">{it.icon}</span>
-            {!collapsed && <span className="truncate">{it.label}</span>}
+            <span className={cn("truncate", lbl)}>{it.label}</span>
           </Link>
         );
       })}
@@ -97,44 +106,48 @@ export function Sidebar({ session, divisionName, divisions, activeDivisionId }: 
   return (
     <aside
       className={cn(
-        "no-print sticky top-0 flex h-screen shrink-0 flex-col self-start overflow-y-auto bg-forest-dark text-white transition-[width] duration-200",
-        collapsed ? "w-16 p-2" : "w-60 p-3",
-        !ready && "invisible" // avoid a flash before we read the stored state
+        "no-print fixed inset-y-0 left-0 z-50 flex h-screen w-64 shrink-0 flex-col overflow-y-auto bg-forest-dark p-3 text-white transition-transform duration-200",
+        mobileOpen ? "translate-x-0" : "-translate-x-full",
+        "lg:sticky lg:top-0 lg:z-auto lg:translate-x-0 lg:self-start",
+        collapsed ? "lg:w-16 lg:p-2" : "lg:w-60 lg:p-3",
+        !ready && "lg:invisible" // avoid a desktop width/label flash before stored state loads
       )}
     >
-      {/* brand + collapse toggle */}
-      <div className={cn("mb-4 flex items-center pt-1", collapsed ? "justify-center" : "gap-2.5 px-1")}>
+      {/* brand + collapse/close */}
+      <div className={cn("relative mb-4 flex items-center gap-2.5 px-1 pt-1", collapsed && "lg:justify-center lg:gap-0 lg:px-0")}>
         <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-forest text-xl">🌿</div>
-        {!collapsed && (
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-sm font-extrabold">Forest Finance</div>
-            <div className="truncate text-[10px] text-white/50">{divisionName ?? (isSuper ? "Select a division" : "")}</div>
-          </div>
-        )}
+        <div className={cn("min-w-0 flex-1", lbl)}>
+          <div className="truncate text-sm font-extrabold">CAMPA One</div>
+          <div className="truncate text-[10px] text-white/50">{divisionName ?? (isSuper ? "Select a division" : "")}</div>
+        </div>
+        {/* desktop collapse toggle */}
         <button onClick={toggle} title={collapsed ? "Expand" : "Collapse"}
-          className={cn("rounded-md p-1 text-white/60 hover:bg-white/10 hover:text-white", collapsed && "absolute right-1 top-1")}>
+          className={cn("hidden rounded-md p-1 text-white/60 hover:bg-white/10 hover:text-white lg:block", collapsed && "lg:absolute lg:right-0 lg:top-0")}>
           {collapsed ? "»" : "«"}
         </button>
+        {/* mobile close */}
+        <button onClick={onNavigate} aria-label="Close menu"
+          className="rounded-md p-1 text-xl leading-none text-white/60 hover:bg-white/10 hover:text-white lg:hidden">✕</button>
       </div>
 
-      {/* profile */}
-      <div className={cn("mb-4 rounded-xl bg-white/10", collapsed ? "grid place-items-center p-2" : "p-3")}>
-        {collapsed ? (
+      {/* profile — full (hidden on desktop-collapsed) */}
+      <div className={cn("mb-4 rounded-xl bg-white/10 p-3", collapsed && "lg:hidden")}>
+        <div className="truncate text-sm font-bold">{session.name || session.email}</div>
+        <div className="text-[11px] text-white/60">{ROLE_LABEL[session.role] ?? session.role}</div>
+      </div>
+      {/* profile — avatar only (desktop-collapsed) */}
+      {collapsed && (
+        <div className="mb-4 hidden place-items-center rounded-xl bg-white/10 p-2 lg:grid">
           <div title={`${session.name} · ${ROLE_LABEL[session.role] ?? session.role}`}
             className="grid h-7 w-7 place-items-center rounded-full bg-forest text-xs font-bold">
             {(session.name || session.email || "?").charAt(0).toUpperCase()}
           </div>
-        ) : (
-          <>
-            <div className="truncate text-sm font-bold">{session.name || session.email}</div>
-            <div className="text-[11px] text-white/60">{ROLE_LABEL[session.role] ?? session.role}</div>
-          </>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* super-admin / executive division switcher */}
-      {(isSuper || isExec) && !collapsed && (
-        <div className="mb-4">
+      {(isSuper || isExec) && (
+        <div className={cn("mb-4", collapsed && "lg:hidden")}>
           <div className="mb-1 px-3 text-[10px] font-bold uppercase tracking-wider text-white/40">Division</div>
           <select
             value={activeDivisionId ?? ""}
@@ -153,7 +166,7 @@ export function Sidebar({ session, divisionName, divisions, activeDivisionId }: 
 
       <nav className="flex-1">
         {(isExec || isSuper) && <Section title="Executive" items={EXEC} />}
-        <Section title="Finance" items={isExec ? FINANCE.filter((f) => f.href !== "/finance/upload") : FINANCE} />
+        <Section title="Finance" items={financeItems} />
         <Section title="Operation" items={OPERATION} />
         {(session.role === "admin" || isSuper) && (
           <Section title="Admin" items={isSuper ? [...ADMIN, ...SUPER_ADMIN_EXTRA] : ADMIN} />
@@ -162,10 +175,10 @@ export function Sidebar({ session, divisionName, divisions, activeDivisionId }: 
 
       <button onClick={signOut} title="Sign out"
         className={cn(
-          "mt-2 flex items-center rounded-lg py-2 text-sm text-white/70 hover:bg-white/10 hover:text-white",
-          collapsed ? "justify-center px-0" : "gap-2 px-3"
+          "mt-2 flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-white/70 hover:bg-white/10 hover:text-white",
+          collapsed && "lg:justify-center lg:gap-0 lg:px-0"
         )}>
-        <span>↩</span>{!collapsed && <span>Sign out</span>}
+        <span>↩</span><span className={lbl}>Sign out</span>
       </button>
     </aside>
   );

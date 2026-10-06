@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Card, Badge, Modal, Field, Input, Select } from "@/components/ui";
+import { useToast, useConfirm } from "@/components/feedback";
 import type { Role } from "@/lib/types";
 import { createUser, updateUser, setActive, resetPassword } from "@/app/(app)/admin/users/actions";
 
@@ -25,6 +26,8 @@ const ROLE_STYLE: Record<Role, string> = {
 
 export function AdminUsersClient({ users, ranges }: { users: UserRow[]; ranges: RangeOpt[] }) {
   const router = useRouter();
+  const toast = useToast();
+  const confirm = useConfirm();
   const [dialog, setDialog] = useState<{ mode: "new" } | { mode: "edit"; user: UserRow } | null>(null);
   const [busy, setBusy] = useState(false);
   const [q, setQ] = useState("");
@@ -35,17 +38,21 @@ export function AdminUsersClient({ users, ranges }: { users: UserRow[]; ranges: 
 
   async function submit(action: (fd: FormData) => Promise<void>, fd: FormData) {
     setBusy(true);
-    try { await action(fd); setDialog(null); router.refresh(); }
-    catch (e: any) { alert(e.message || "Failed"); }
+    try { await action(fd); setDialog(null); toast.success("Saved"); router.refresh(); }
+    catch (e: any) { toast.error(e.message || "Failed"); }
     finally { setBusy(false); }
   }
   async function toggleActive(u: UserRow) {
-    try { await setActive(u.id, !u.is_active); router.refresh(); } catch (e: any) { alert(e.message); }
+    try { await setActive(u.id, !u.is_active); toast.success(u.is_active ? "User deactivated" : "User activated"); router.refresh(); } catch (e: any) { toast.error(e.message); }
   }
   async function reset(u: UserRow) {
-    if (!confirm(`Reset ${u.full_name}'s password to a temporary one?`)) return;
-    try { const pw = await resetPassword(u.id); alert(`Temporary password set: ${pw}\nThey must change it on next login.`); router.refresh(); }
-    catch (e: any) { alert(e.message); }
+    const ok = await confirm({ title: `Reset ${u.full_name}'s password?`, body: "A new temporary password will be generated.", confirmText: "Reset" });
+    if (!ok) return;
+    try {
+      const pw = await resetPassword(u.id);
+      await confirm({ title: "Temporary password set", body: `${pw} — they must change it on next login.`, confirmText: "Done", cancelText: "Close" });
+      router.refresh();
+    } catch (e: any) { toast.error(e.message); }
   }
 
   const editing = dialog?.mode === "edit" ? dialog.user : null;

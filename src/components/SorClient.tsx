@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Card, Badge, Modal, Field, Input } from "@/components/ui";
+import { useToast, useConfirm } from "@/components/feedback";
 import { fmt } from "@/lib/utils";
 import { saveSor, deleteSor } from "@/app/(app)/admin/sor/actions";
 
@@ -13,6 +14,8 @@ export interface SorRow {
 
 export function SorClient({ rows }: { rows: SorRow[] }) {
   const router = useRouter();
+  const toast = useToast();
+  const confirm = useConfirm();
   const [dialog, setDialog] = useState<{ row: SorRow | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const [q, setQ] = useState("");
@@ -21,12 +24,13 @@ export function SorClient({ rows }: { rows: SorRow[] }) {
 
   async function submit(fd: FormData) {
     setBusy(true);
-    try { await saveSor(fd); setDialog(null); router.refresh(); }
-    catch (e: any) { alert(e.message); } finally { setBusy(false); }
+    try { await saveSor(fd); setDialog(null); toast.success("Rate saved"); router.refresh(); }
+    catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
   }
   async function del(id: string) {
-    if (!confirm("Delete this SOR rate?")) return;
-    try { await deleteSor(id); router.refresh(); } catch (e: any) { alert(e.message); }
+    const ok = await confirm({ title: "Delete this SOR rate?", confirmText: "Delete", danger: true });
+    if (!ok) return;
+    try { await deleteSor(id); toast.success("Rate deleted"); router.refresh(); } catch (e: any) { toast.error(e.message); }
   }
 
   return (

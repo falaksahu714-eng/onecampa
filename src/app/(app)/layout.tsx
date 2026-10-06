@@ -3,7 +3,8 @@ import { redirect } from "next/navigation";
 import { requireSession, isGlobalDivisionRole } from "@/lib/auth";
 import { getActiveDivision } from "@/lib/division";
 import { db } from "@/lib/db";
-import { Sidebar } from "@/components/Sidebar";
+import { Shell } from "@/components/Shell";
+import { Providers } from "@/components/feedback";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const session = await requireSession();
@@ -22,14 +23,15 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   }
 
   return (
-    <div className="flex min-h-screen">
-      <Sidebar
+    <Providers>
+      <Shell
         session={session}
         divisionName={activeDivision?.name ?? null}
         divisions={divisions}
         activeDivisionId={activeDivision?.id ?? null}
-      />
-      <main className="flex-1 overflow-x-hidden">{children}</main>
-    </div>
+      >
+        {children}
+      </Shell>
+    </Providers>
   );
 }

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Card, Modal, Field, Input } from "@/components/ui";
+import { useToast, useConfirm } from "@/components/feedback";
 import { fmtL } from "@/lib/utils";
 import { saveSanction, deleteSanction, type SanctionRowInput } from "@/app/(app)/finance/sanctions/actions";
 
@@ -29,12 +30,15 @@ export function SanctionsClient({ records, canEdit, officeTitleDefault, signDesi
   signDesignationDefault: string;
 }) {
   const router = useRouter();
+  const toast = useToast();
+  const confirm = useConfirm();
   const [editing, setEditing] = useState<SanctionRecord | null>(null);
   const [showBuilder, setShowBuilder] = useState(false);
 
   async function del(id: string) {
-    if (!confirm("Delete this sanction letter?")) return;
-    try { await deleteSanction(id); router.refresh(); } catch (e: any) { alert(e.message); }
+    const ok = await confirm({ title: "Delete this sanction letter?", confirmText: "Delete", danger: true });
+    if (!ok) return;
+    try { await deleteSanction(id); toast.success("Sanction letter deleted"); router.refresh(); } catch (e: any) { toast.error(e.message); }
   }
 
   return (
@@ -102,6 +106,7 @@ function Builder({ initial, onClose, onSaved, officeTitleDefault, signDesignatio
   const [conditions, setConditions] = useState((initial?.conditions?.length ? initial.conditions : DEFAULT_CONDITIONS).join("\n"));
   const [copies, setCopies] = useState((initial?.copies ?? []).join("\n"));
   const [busy, setBusy] = useState(false);
+  const toast = useToast();
   const set = (k: string, v: string) => setF((s) => ({ ...s, [k]: v }));
 
   async function save() {
@@ -118,8 +123,9 @@ function Builder({ initial, onClose, onSaved, officeTitleDefault, signDesignatio
         copies: copies.split("\n").map((s) => s.trim()).filter(Boolean),
         rows,
       });
+      toast.success("Sanction letter saved");
       onSaved();
-    } catch (e: any) { alert(e.message || "Failed"); setBusy(false); }
+    } catch (e: any) { toast.error(e.message || "Failed"); setBusy(false); }
   }
 
   return (

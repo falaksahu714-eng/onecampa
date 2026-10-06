@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Card, Badge, Modal, Field, Input, Select } from "@/components/ui";
+import { useToast, usePrompt } from "@/components/feedback";
 import { addBeat, addCircle, addCompartment, bulkAddCompartments, deleteBeat, deleteCircle, deleteCompartment } from "@/app/(app)/admin/areas/actions";
 
 interface Circle { id: string; name: string; }
@@ -14,11 +15,24 @@ const TYPE_STYLE: Record<string, string> = { RF: "bg-green-100 text-green-800", 
 
 export function AreasClient({ ranges }: { ranges: RangeNode[] }) {
   const router = useRouter();
+  const toast = useToast();
+  const prompt = usePrompt();
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [bulk, setBulk] = useState<RangeNode | null>(null);
   const toggle = (id: string) => setOpen((o) => ({ ...o, [id]: !o[id] }));
   const refresh = () => router.refresh();
-  const wrap = async (fn: () => Promise<any>) => { try { await fn(); refresh(); } catch (e: any) { alert(e.message); } };
+  const wrap = async (fn: () => Promise<any>) => { try { await fn(); refresh(); } catch (e: any) { toast.error(e.message); } };
+  async function addBeatPrompt(rangeId: string) {
+    const n = await prompt({ title: "New beat", label: "Beat name" }); if (n) wrap(() => addBeat(rangeId, n));
+  }
+  async function addCirclePrompt(beatId: string) {
+    const n = await prompt({ title: "New circle", label: "Circle name" }); if (n) wrap(() => addCircle(beatId, n));
+  }
+  async function addCompartmentPrompt(rangeId: string) {
+    const num = await prompt({ title: "Add compartment", label: "Compartment number", placeholder: "e.g. 47" }); if (!num) return;
+    const type = (await prompt({ title: "Compartment type", label: "RF / PF / OA", defaultValue: "RF" }) || "RF").toUpperCase();
+    wrap(() => addCompartment(rangeId, null, num, type, null));
+  }
 
   return (
     <div className="p-6">
@@ -37,7 +51,7 @@ export function AreasClient({ ranges }: { ranges: RangeNode[] }) {
                 <div className="text-xs text-black/45">{r.sub_division} · {r.beats.length} beats · {r.compartments.length} compartments</div>
               </div>
               <Button size="sm" variant="outline" onClick={() => setBulk(r)}>⇪ Bulk compartments</Button>
-              <Button size="sm" variant="ghost" onClick={() => { const n = prompt("Beat name?"); if (n) wrap(() => addBeat(r.id, n)); }}>＋ Beat</Button>
+              <Button size="sm" variant="ghost" onClick={() => addBeatPrompt(r.id)}>＋ Beat</Button>
             </div>
 
             {open[r.id] && (
@@ -46,7 +60,7 @@ export function AreasClient({ ranges }: { ranges: RangeNode[] }) {
                   <div key={b.id} className="mb-2 rounded-lg bg-white p-2 shadow-sm">
                     <div className="flex items-center gap-2">
                       <div className="flex-1 text-sm font-semibold">{b.name} <span className="text-xs font-normal text-black/40">· {b.circles.length} circles</span></div>
-                      <Button size="sm" variant="ghost" onClick={() => { const n = prompt("Circle name?"); if (n) wrap(() => addCircle(b.id, n)); }}>＋ Circle</Button>
+                      <Button size="sm" variant="ghost" onClick={() => addCirclePrompt(b.id)}>＋ Circle</Button>
                       <button className="text-red-400" onClick={() => wrap(() => deleteBeat(b.id))}>✕</button>
                     </div>
                     {b.circles.length > 0 && (
@@ -64,11 +78,7 @@ export function AreasClient({ ranges }: { ranges: RangeNode[] }) {
                 <div className="mt-2">
                   <div className="mb-1 flex items-center gap-2 text-xs font-bold text-black/50">
                     Compartments ({r.compartments.length})
-                    <button className="font-semibold text-forest" onClick={() => {
-                      const num = prompt("Compartment number (e.g. 47)?"); if (!num) return;
-                      const type = (prompt("Type RF / PF / OA?", "RF") || "RF").toUpperCase();
-                      wrap(() => addCompartment(r.id, null, num, type, null));
-                    }}>＋ Add</button>
+                    <button className="font-semibold text-forest" onClick={() => addCompartmentPrompt(r.id)}>＋ Add</button>
                   </div>
                   <div className="flex flex-wrap gap-1">
                     {r.compartments.map((c) => (
@@ -91,12 +101,13 @@ export function AreasClient({ ranges }: { ranges: RangeNode[] }) {
 }
 
 function BulkModal({ range, onClose, onDone }: { range: RangeNode; onClose: () => void; onDone: () => void }) {
+  const toast = useToast();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   async function go() {
     setBusy(true);
-    try { const n = await bulkAddCompartments(range.id, text); alert(`Added ${n} compartments to ${range.name}.`); onDone(); }
-    catch (e: any) { alert(e.message); setBusy(false); }
+    try { const n = await bulkAddCompartments(range.id, text); toast.success(`Added ${n} compartments to ${range.name}.`); onDone(); }
+    catch (e: any) { toast.error(e.message); setBusy(false); }
   }
   return (
     <Modal open onClose={onClose} title={`Bulk add compartments · ${range.name}`}>

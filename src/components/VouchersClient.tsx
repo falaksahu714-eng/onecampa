@@ -3,13 +3,16 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Card, StatusBadge, Modal, Field, Input, Select } from "@/components/ui";
+import { useToast } from "@/components/feedback";
 import { fmt, fmtL, rupeesWords, todayISO } from "@/lib/utils";
 import type { Role, VoucherParticular } from "@/lib/types";
 import { raiseVoucher, editVoucher, certifyVoucher, passVoucher, returnVoucher } from "@/app/(app)/finance/vouchers/actions";
+import { createVendorInline } from "@/app/(app)/finance/vendors/actions";
 
 export interface PickerWork { id: string; name: string; amount: number; disbursed: number; }
 export interface PickerSub { id: string; name: string; sanctioned: number; disbursed: number; works: PickerWork[]; }
 export interface PickerProject { id: string; name: string; sanctioned: number; disbursed: number; subprojects: PickerSub[]; }
+export interface Vendor { id: string; name: string; phone: string | null; contact_person: string | null; }
 interface RangeOpt { id: string; name: string; }
 interface Prefill { project_id: string; subproject_id: string | null; work_id: string | null; }
 interface Voucher {
@@ -18,31 +21,75 @@ interface Voucher {
   project_id: string | null; subproject_id: string | null; work_id: string | null;
   payee_contact: string | null; work_from: string | null; work_to: string | null;
   particulars: VoucherParticular[]; labour_mandays: number | null; labour_rate: number | null; labour_amount: number | null;
-  return_remark: string | null; created_at: string;
+  return_remark: string | null; created_at: string; passed_at?: string | null;
 }
 
-const FILTERS = ["all", "raised", "certified", "passed", "returned"] as const;
+const FILTERS = ["all", "pending", "raised", "certified", "passed", "returned"] as const;
+type Filter = (typeof FILTERS)[number];
+const isPending = (v: Voucher) => v.status === "raised" || v.status === "certified";
+const monthOf = (v: Voucher) => String(v.passed_at || v.created_at).slice(0, 7);
+const countFor = (vs: Voucher[], f: Filter) =>
+  f === "all" ? vs.length : f === "pending" ? vs.filter(isPending).length : vs.filter((v) => v.status === f).length;
 const emptyRow = (): VoucherParticular => ({ sno: 0, desc: "", sor: "", qty: null, unit: "", rate: null, amount: 0 });
 
 export function VouchersClient({
-  vouchers, picker, ranges, role, rangeId, perms, prefill,
+  vouchers, picker, ranges, vendors, role, rangeId, perms, prefill, initialFilter = null, initialMonth = null,
 }: {
-  vouchers: Voucher[]; picker: PickerProject[]; ranges: RangeOpt[]; role: Role; rangeId: string | null;
+  vouchers: Voucher[]; picker: PickerProject[]; ranges: RangeOpt[]; vendors: Vendor[]; role: Role; rangeId: string | null;
   perms: { raise: boolean; certify: boolean; pass: boolean }; prefill: Prefill | null;
+  initialFilter?: string | null; initialMonth?: string | null;
 }) {
   const router = useRouter();
-  const [filter, setFilter] = useState<(typeof FILTERS)[number]>("all");
+  const toast = useToast();
+  const [returnFor, setReturnFor] = useState<Voucher | null>(null);
+  const [returnRemark, setReturnRemark] = useState("");
+  const [filter, setFilter] = useState<Filter>(
+    (FILTERS as readonly string[]).includes(initialFilter ?? "") ? (initialFilter as Filter) : "all"
+  );
+  const [month, setMonth] = useState<string | null>(initialMonth);
   const [editing, setEditing] = useState<Voucher | null>(null);
   const [showBuilder, setShowBuilder] = useState(!!prefill && perms.raise);
   const [busy, setBusy] = useState(false);
+  // search + advanced filters
+  const [q, setQ] = useState("");
+  const [rangeF, setRangeF] = useState("");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [amtOp, setAmtOp] = useState("any");       // any | gt | lt | between
+  const [amtA, setAmtA] = useState("");
+  const [amtB, setAmtB] = useState("");
+  const [showFilters, setShowFilters] = useState(false);
+  const advActive = [rangeF, dateFrom, dateTo, amtOp !== "any" ? "1" : ""].filter(Boolean).length;
 
-  const list = filter === "all" ? vouchers : vouchers.filter((v) => v.status === filter);
+  const list = useMemo(() => {
+    let out = filter === "all" ? vouchers : filter === "pending" ? vouchers.filter(isPending) : vouchers.filter((v) => v.status === filter);
+    if (month) out = out.filter((v) => monthOf(v) === month);
+    if (rangeF) out = out.filter((v) => v.range_id === rangeF);
+    if (dateFrom) out = out.filter((v) => String(v.created_at).slice(0, 10) >= dateFrom);
+    if (dateTo) out = out.filter((v) => String(v.created_at).slice(0, 10) <= dateTo);
+    const a = parseFloat(amtA), b = parseFloat(amtB);
+    if (amtOp === "gt") out = out.filter((v) => isNaN(a) || v.total_amount > a);
+    else if (amtOp === "lt") out = out.filter((v) => isNaN(a) || v.total_amount < a);
+    else if (amtOp === "between") out = out.filter((v) => (isNaN(a) || v.total_amount >= a) && (isNaN(b) || v.total_amount <= b));
+    if (q.trim()) {
+      const s = q.toLowerCase();
+      out = out.filter((v) => `${v.payee_name ?? ""} ${v.challan_no ?? ""} ${v.project_name ?? ""} ${v.head_of_service ?? ""}`.toLowerCase().includes(s));
+    }
+    return out;
+  }, [vouchers, filter, month, rangeF, dateFrom, dateTo, amtOp, amtA, amtB, q]);
 
-  async function run(fn: () => Promise<{ ok: boolean; error?: string }>) {
+  async function run(fn: () => Promise<{ ok: boolean; error?: string }>, okMsg?: string) {
     setBusy(true);
-    try { const res = await fn(); if (!res.ok) alert(res.error || "Failed"); else router.refresh(); }
-    catch (e: any) { alert(e?.message || "Failed"); }
+    try { const res = await fn(); if (!res.ok) toast.error(res.error || "Failed"); else { if (okMsg) toast.success(okMsg); router.refresh(); } }
+    catch (e: any) { toast.error(e?.message || "Failed"); }
     finally { setBusy(false); }
+  }
+  async function submitReturn() {
+    if (!returnFor) return;
+    const v = returnFor;
+    setReturnFor(null);
+    await run(() => returnVoucher(v.id, returnRemark), "Voucher returned");
+    setReturnRemark("");
   }
 
   function openNew() { setEditing(null); setShowBuilder(true); }
@@ -62,14 +109,64 @@ export function VouchersClient({
         {perms.raise && <Button onClick={openNew}>＋ New Voucher</Button>}
       </header>
 
-      <div className="mb-4 flex gap-1">
+      <div className="mb-4 flex flex-wrap items-center gap-1">
         {FILTERS.map((f) => (
           <button key={f} onClick={() => setFilter(f)}
             className={`rounded-lg px-3 py-1.5 text-sm font-semibold capitalize ${filter === f ? "bg-forest text-white" : "bg-white text-black/60 hover:bg-forest-tint"}`}>
-            {f} ({f === "all" ? vouchers.length : vouchers.filter((v) => v.status === f).length})
+            {f} ({countFor(vouchers, f)})
           </button>
         ))}
+        {month && (
+          <button onClick={() => setMonth(null)} title="Clear month filter"
+            className="ml-1 inline-flex items-center gap-1 rounded-full bg-forest-tint px-3 py-1.5 text-sm font-semibold text-forest-dark hover:bg-forest/20">
+            📅 {month} ✕
+          </button>
+        )}
       </div>
+
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <Input placeholder="Search payee, challan, project…" value={q} onChange={(e) => setQ(e.target.value)} className="max-w-xs" />
+        <button onClick={() => setShowFilters((s) => !s)}
+          className={`rounded-lg border px-3 py-2 text-sm font-semibold transition ${showFilters || advActive ? "border-forest bg-forest-tint text-forest-dark" : "border-black/10 bg-white text-black/60 hover:bg-forest-tint"}`}>
+          ⚙ Filters{advActive ? ` (${advActive})` : ""}
+        </button>
+        {(q || advActive || month) && (
+          <button onClick={() => { setQ(""); setRangeF(""); setDateFrom(""); setDateTo(""); setAmtOp("any"); setAmtA(""); setAmtB(""); setMonth(null); }} className="text-xs font-semibold text-forest hover:underline">Clear all</button>
+        )}
+      </div>
+
+      {showFilters && (
+        <Card className="mb-4 grid grid-cols-1 gap-4 p-4 md:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <div className="mb-1 text-xs font-semibold text-black/60">Amount (₹)</div>
+            <div className="flex gap-1.5">
+              <Select value={amtOp} onChange={(e) => setAmtOp(e.target.value)} className="max-w-[110px]">
+                <option value="any">Any</option>
+                <option value="gt">Greater than</option>
+                <option value="lt">Less than</option>
+                <option value="between">Between</option>
+              </Select>
+              {amtOp !== "any" && <Input type="number" placeholder={amtOp === "between" ? "min" : "amount"} value={amtA} onChange={(e) => setAmtA(e.target.value)} />}
+              {amtOp === "between" && <Input type="number" placeholder="max" value={amtB} onChange={(e) => setAmtB(e.target.value)} />}
+            </div>
+          </div>
+          <div>
+            <div className="mb-1 text-xs font-semibold text-black/60">Date from</div>
+            <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
+          </div>
+          <div>
+            <div className="mb-1 text-xs font-semibold text-black/60">Date to</div>
+            <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
+          </div>
+          <div>
+            <div className="mb-1 text-xs font-semibold text-black/60">Range</div>
+            <Select value={rangeF} onChange={(e) => setRangeF(e.target.value)}>
+              <option value="">All ranges</option>
+              {ranges.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+            </Select>
+          </div>
+        </Card>
+      )}
 
       {list.length === 0 ? (
         <Card className="p-10 text-center text-sm text-black/40">No vouchers in this filter.</Card>
@@ -99,12 +196,10 @@ export function VouchersClient({
                 <div className="flex flex-wrap gap-1">
                   <a href={`/finance/vouchers/${v.id}/print`} target="_blank" rel="noreferrer"><Button size="sm" variant="outline">🖨 Print</Button></a>
                   {canEdit && <Button size="sm" variant="ghost" onClick={() => openEdit(v)}>✎ Edit</Button>}
-                  {canCertify && <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => certifyVoucher(v.id))}>✅ Certify</Button>}
-                  {canPass && <Button size="sm" disabled={busy} onClick={() => run(() => passVoucher(v.id))}>💵 Pass</Button>}
+                  {canCertify && <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => certifyVoucher(v.id), "Voucher certified")}>✅ Certify</Button>}
+                  {canPass && <Button size="sm" disabled={busy} onClick={() => run(() => passVoucher(v.id), "Voucher passed & disbursed")}>💵 Pass</Button>}
                   {canReturn && (
-                    <Button size="sm" variant="danger" disabled={busy} onClick={() => {
-                      const r = prompt("Return reason?"); if (r !== null) run(() => returnVoucher(v.id, r));
-                    }}>↩ Return</Button>
+                    <Button size="sm" variant="danger" disabled={busy} onClick={() => { setReturnRemark(""); setReturnFor(v); }}>↩ Return</Button>
                   )}
                 </div>
               </Card>
@@ -114,19 +209,59 @@ export function VouchersClient({
       )}
 
       {showBuilder && (
-        <Builder key={editing?.id ?? "new"} picker={picker} ranges={ranges} needsRange={!rangeId}
+        <Builder key={editing?.id ?? "new"} picker={picker} ranges={ranges} vendors={vendors} needsRange={!rangeId}
           initial={editing} prefill={editing ? null : prefill}
           onClose={closeBuilder} onSaved={() => { closeBuilder(); router.refresh(); }} />
       )}
+
+      <Modal open={!!returnFor} onClose={() => setReturnFor(null)} title={`Return ${returnFor?.challan_no ?? "voucher"}`}>
+        <div className="space-y-3">
+          <Field label="Reason (shown to the maker)">
+            <textarea value={returnRemark} onChange={(e) => setReturnRemark(e.target.value)} rows={3} autoFocus
+              className="w-full rounded-lg border border-black/10 px-3 py-2 text-sm outline-none focus:border-forest focus:ring-2 focus:ring-forest/20"
+              placeholder="e.g. Attach SOR reference for item 2" />
+          </Field>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setReturnFor(null)}>Cancel</Button>
+            <Button variant="danger" disabled={busy} onClick={submitReturn}>↩ Return voucher</Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }
 
 function Builder({
-  picker, ranges, needsRange, initial, prefill, onClose, onSaved,
-}: { picker: PickerProject[]; ranges: RangeOpt[]; needsRange: boolean; initial: Voucher | null; prefill: Prefill | null; onClose: () => void; onSaved: () => void; }) {
+  picker, ranges, vendors, needsRange, initial, prefill, onClose, onSaved,
+}: { picker: PickerProject[]; ranges: RangeOpt[]; vendors: Vendor[]; needsRange: boolean; initial: Voucher | null; prefill: Prefill | null; onClose: () => void; onSaved: () => void; }) {
+  const toast = useToast();
+  const [vendorList, setVendorList] = useState<Vendor[]>(vendors);
   const [payee, setPayee] = useState(initial?.payee_name ?? "");
   const [contact, setContact] = useState(initial?.payee_contact ?? "");
+  const [savingVendor, setSavingVendor] = useState(false);
+
+  // does the current payee already match a vendor in the list?
+  const payeeMatches = (name: string) => vendorList.some((v) => v.name.toLowerCase() === name.trim().toLowerCase());
+
+  function pickVendor(id: string) {
+    const v = vendorList.find((x) => x.id === id);
+    if (!v) return;
+    setPayee(v.name);
+    setContact(v.phone || v.contact_person || "");
+  }
+
+  async function saveAsVendor() {
+    const name = payee.trim();
+    if (!name) return;
+    setSavingVendor(true);
+    try {
+      const res = await createVendorInline({ name, phone: contact || null });
+      if (!res.ok) { toast.error(res.error || "Couldn't save vendor"); return; }
+      setVendorList((list) => [...list.filter((v) => v.id !== res.data!.id), res.data!].sort((a, b) => a.name.localeCompare(b.name)));
+      toast.success(`Saved "${name}" to vendors`);
+    } finally { setSavingVendor(false); }
+  }
+
   const [head, setHead] = useState(initial?.head_of_service ?? "");
   const [from, setFrom] = useState(initial?.work_from ?? todayISO());
   const [to, setTo] = useState(initial?.work_to ?? todayISO());
@@ -175,8 +310,8 @@ function Builder({
   }
 
   async function save() {
-    if (!payee.trim()) { alert("Payee is required."); return; }
-    if (needsRange && !rangeSel) { alert("Please select a range for this voucher."); return; }
+    if (!payee.trim()) { toast.error("Payee is required."); return; }
+    if (needsRange && !rangeSel) { toast.error("Please select a range for this voucher."); return; }
     setBusy(true);
     const particulars = rows.filter((r) => r.desc || r.amount).map((r, i) => ({ ...r, sno: i + 1, amount: Number(r.amount) || 0 }));
     const payload = {
@@ -187,17 +322,33 @@ function Builder({
       labour_amount: labourAmount || null, range_id: needsRange ? rangeSel : null,
     };
     const res = initial ? await editVoucher(initial.id, payload) : await raiseVoucher(payload);
-    if (!res.ok) { alert(res.error); setBusy(false); return; }
+    if (!res.ok) { toast.error(res.error || "Couldn't save voucher"); setBusy(false); return; }
+    toast.success(initial ? "Voucher updated" : "Voucher raised");
     onSaved();
   }
 
   return (
     <Modal open onClose={onClose} title={initial ? `Edit ${initial.challan_no}` : "New Voucher (IX-59)"} wide>
       <div className="space-y-3">
+        {vendorList.length > 0 && (
+          <Field label="Choose a saved vendor / payee">
+            <Select value={vendorList.find((v) => v.name.toLowerCase() === payee.trim().toLowerCase())?.id ?? ""}
+              onChange={(e) => pickVendor(e.target.value)}>
+              <option value="">— pick from vendor list, or type below —</option>
+              {vendorList.map((v) => <option key={v.id} value={v.id}>{v.name}{v.phone ? ` · ${v.phone}` : ""}</option>)}
+            </Select>
+          </Field>
+        )}
         <div className="grid grid-cols-2 gap-3">
           <Field label="Paid to / Payee *"><Input value={payee} onChange={(e) => setPayee(e.target.value)} placeholder="e.g. Kuwar Singh" /></Field>
           <Field label="Contact / Aadhaar last-4"><Input value={contact} onChange={(e) => setContact(e.target.value)} /></Field>
         </div>
+        {payee.trim() && !payeeMatches(payee) && (
+          <button type="button" onClick={saveAsVendor} disabled={savingVendor}
+            className="text-xs font-semibold text-forest hover:underline disabled:opacity-50">
+            {savingVendor ? "Saving…" : `＋ Save "${payee.trim()}" to the vendor list for next time`}
+          </button>
+        )}
         {needsRange && (
           <Field label="Range * (you are division-level, choose the range)">
             <Select value={rangeSel} onChange={(e) => setRangeSel(e.target.value)}>

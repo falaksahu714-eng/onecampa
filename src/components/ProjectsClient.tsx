@@ -3,7 +3,9 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Card, Badge, Modal, Field, Input, Select } from "@/components/ui";
+import { useToast, useConfirm } from "@/components/feedback";
 import { fmt, fmtL } from "@/lib/utils";
+import { switchDivision } from "@/app/(app)/actions";
 import {
   createProject, updateProject, deleteProject,
   createSubproject, updateSubproject, deleteSubproject,
@@ -46,63 +48,140 @@ function startYear(s: string): number | null {
   const m = s.match(/20\d{2}/);
   return m ? parseInt(m[0], 10) : null;
 }
+/** the कक्ष / compartment number embedded in a project name, e.g. "… — कक्ष 47 · 2.6 हे" → "47" */
+function compartmentOf(name: string): string | null {
+  const m = name.match(/कक्ष\s*([A-Za-z0-9/.\-]+)/) || name.match(/\bcompartment\s*([A-Za-z0-9/.\-]+)/i);
+  return m ? m[1] : null;
+}
 
-export function ProjectsClient({ projects, canEdit }: { projects: ProjectNode[]; canEdit: boolean }) {
+export function ProjectsClient({
+  projects, canEdit, divisions = [], activeDivisionId = null, canSwitchDivision = false, initialRange = null,
+}: {
+  projects: ProjectNode[]; canEdit: boolean;
+  divisions?: { id: string; name: string; code: string | null }[];
+  activeDivisionId?: string | null; canSwitchDivision?: boolean; initialRange?: string | null;
+}) {
   const router = useRouter();
+  const toast = useToast();
+  const confirm = useConfirm();
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [dialog, setDialog] = useState<Dialog>(null);
   const [busy, setBusy] = useState(false);
   const [q, setQ] = useState("");
-  const [rangeF, setRangeF] = useState("");
+  const [rangeF, setRangeF] = useState(initialRange ?? "");
+  const [compF, setCompF] = useState("");
   const [yearMin, setYearMin] = useState(0); // 0 = all years
+  const [yearMax, setYearMax] = useState(0); // 0 = no upper bound
+  const [switching, setSwitching] = useState(false);
+  // advanced filters
+  const [showFilters, setShowFilters] = useState(false);
+  const [kindF, setKindF] = useState("");          // "" | "campa" | "anr"
+  const [budgetF, setBudgetF] = useState("");       // "" | balance | fully | over
+  const [areaMin, setAreaMin] = useState("");
+  const [areaMax, setAreaMax] = useState("");
+  const [amtOp, setAmtOp] = useState("any");         // any | gt | lt | between
+  const [amtA, setAmtA] = useState("");
+  const [amtB, setAmtB] = useState("");
+
+  function areaOk(a: number | null) {
+    const mn = parseFloat(areaMin), mx = parseFloat(areaMax);
+    if (!isNaN(mn) && (a == null || a < mn)) return false;
+    if (!isNaN(mx) && (a == null || a > mx)) return false;
+    return true;
+  }
+  function amountOk(sanc: number) {
+    const a = parseFloat(amtA), b = parseFloat(amtB);
+    if (amtOp === "gt") return isNaN(a) || sanc > a;
+    if (amtOp === "lt") return isNaN(a) || sanc < a;
+    if (amtOp === "between") return (isNaN(a) || sanc >= a) && (isNaN(b) || sanc <= b);
+    return true;
+  }
+  function budgetOk(sanc: number, disb: number) {
+    const avail = sanc - disb;
+    if (budgetF === "balance") return avail > 0;
+    if (budgetF === "fully") return sanc > 0 && avail <= 0;
+    if (budgetF === "over") return avail < 0;
+    return true;
+  }
+  const advActive = [kindF, budgetF, areaMin, areaMax, amtOp !== "any" ? "1" : "", yearMax ? "1" : ""].filter(Boolean).length;
 
   const toggle = (id: string) => setOpen((o) => ({ ...o, [id]: !o[id] }));
+
+  async function onSwitchDivision(id: string) {
+    if (!id) return;
+    setSwitching(true);
+    await switchDivision(id);
+    router.refresh();
+  }
 
   const rangeOptions = useMemo(
     () => Array.from(new Set(projects.map((p) => p.range_name).filter(Boolean))).sort() as string[],
     [projects]
   );
+  const compOptions = useMemo(() => {
+    const set = new Set<string>();
+    projects.forEach((p) => { const c = compartmentOf(p.name); if (c) set.add(c); });
+    return Array.from(set).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  }, [projects]);
   const yearOptions = useMemo(() => {
     const ys = new Set<number>();
     projects.forEach((p) => p.subprojects.forEach((sp) => { const y = startYear(sp.name); if (y) ys.add(y); }));
     return Array.from(ys).sort((a, b) => a - b);
   }, [projects]);
 
-  // filter subprojects of a project by the year toggle
+  // filter subprojects of a project by the year range
   const subsFor = (p: ProjectNode) =>
-    yearMin ? p.subprojects.filter((sp) => (startYear(sp.name) ?? 0) >= yearMin) : p.subprojects;
+    (yearMin || yearMax)
+      ? p.subprojects.filter((sp) => {
+          const y = startYear(sp.name) ?? 0;
+          if (yearMin && y < yearMin) return false;
+          if (yearMax && y > yearMax) return false;
+          return true;
+        })
+      : p.subprojects;
 
   const filtered = useMemo(() => {
     return projects
       .filter((p) => !rangeF || p.range_name === rangeF)
-      .filter((p) => !yearMin || subsFor(p).length > 0)
+      .filter((p) => !compF || compartmentOf(p.name) === compF)
+      .filter((p) => !(yearMin || yearMax) || subsFor(p).length > 0)
+      .filter((p) => areaOk(p.area_ha))
+      .filter((p) => !kindF || (p.kind ?? "") === kindF)
+      .filter((p) => {
+        const subs = subsFor(p);
+        const sanc = (yearMin || yearMax) ? subs.reduce((s, x) => s + x.sanctioned_calc, 0) : p.sanctioned;
+        const disb = (yearMin || yearMax) ? subs.reduce((s, x) => s + x.disbursed, 0) : p.disbursed;
+        return amountOk(sanc) && budgetOk(sanc, disb);
+      })
       .filter((p) => {
         if (!q.trim()) return true;
         const hay = (p.name + " " + (p.range_name ?? "") + " " + p.subprojects.map((s) => s.name + " " + s.works.map((w) => w.name).join(" ")).join(" ")).toLowerCase();
         return hay.includes(q.toLowerCase());
       });
-  }, [projects, q, rangeF, yearMin]);
+  }, [projects, q, rangeF, compF, yearMin, yearMax, kindF, budgetF, areaMin, areaMax, amtOp, amtA, amtB]);
 
   // summary respects filters (and year toggle)
   const summary = useMemo(() => {
     let sanc = 0, disb = 0, works = 0;
     filtered.forEach((p) => {
       const subs = subsFor(p);
-      if (yearMin) { sanc += subs.reduce((s, x) => s + x.sanctioned_calc, 0); disb += subs.reduce((s, x) => s + x.disbursed, 0); }
+      if (yearMin || yearMax) { sanc += subs.reduce((s, x) => s + x.sanctioned_calc, 0); disb += subs.reduce((s, x) => s + x.disbursed, 0); }
       else { sanc += p.sanctioned; disb += p.disbursed; }
       works += subs.reduce((s, x) => s + x.works.length, 0);
     });
     return { count: filtered.length, sanc, disb, works };
-  }, [filtered, yearMin]);
+  }, [filtered, yearMin, yearMax]);
 
   async function submit(action: (fd: FormData) => Promise<{ ok: boolean; error?: string }>, fd: FormData) {
     setBusy(true);
-    try { const res = await action(fd); if (!res.ok) { alert(res.error || "Failed"); return; } setDialog(null); }
-    catch (e: any) { alert(e?.message || "Failed"); } finally { setBusy(false); }
+    try { const res = await action(fd); if (!res.ok) { toast.error(res.error || "Failed"); return; } setDialog(null); toast.success("Saved"); }
+    catch (e: any) { toast.error(e?.message || "Failed"); } finally { setBusy(false); }
   }
   async function del(fn: (id: string) => Promise<{ ok: boolean; error?: string }>, id: string, label: string) {
-    if (!confirm(`Delete ${label}? This cannot be undone.`)) return;
-    try { const res = await fn(id); if (!res.ok) alert(res.error || "Failed"); } catch (e: any) { alert(e?.message || "Failed"); }
+    const ok = await confirm({ title: `Delete ${label}?`, body: "This cannot be undone.", confirmText: "Delete", danger: true });
+    if (!ok) return;
+    try { const res = await fn(id); if (!res.ok) toast.error(res.error || "Failed"); else toast.success(`${label[0].toUpperCase() + label.slice(1)} deleted`); }
+    catch (e: any) { toast.error(e?.message || "Failed"); }
   }
 
   return (
@@ -133,18 +212,87 @@ export function ProjectsClient({ projects, canEdit }: { projects: ProjectNode[];
       {/* toolbar */}
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <Input placeholder="Search project, coupe, work…" value={q} onChange={(e) => setQ(e.target.value)} className="max-w-xs" />
+        {canSwitchDivision && divisions.length > 0 && (
+          <Select value={activeDivisionId ?? ""} onChange={(e) => onSwitchDivision(e.target.value)} disabled={switching} className="max-w-[200px]">
+            {divisions.map((d) => <option key={d.id} value={d.id}>🏢 {d.name}{d.code ? ` (${d.code})` : ""}</option>)}
+          </Select>
+        )}
         <Select value={rangeF} onChange={(e) => setRangeF(e.target.value)} className="max-w-[180px]">
           <option value="">📍 All ranges</option>
           {rangeOptions.map((r) => <option key={r} value={r}>{r}</option>)}
+        </Select>
+        <Select value={compF} onChange={(e) => setCompF(e.target.value)} className="max-w-[170px]">
+          <option value="">🌲 All compartments</option>
+          {compOptions.map((c) => <option key={c} value={c}>कक्ष {c}</option>)}
         </Select>
         <Select value={yearMin} onChange={(e) => setYearMin(Number(e.target.value))} className="max-w-[170px]">
           <option value={0}>📅 All years</option>
           {yearOptions.map((y) => <option key={y} value={y}>{y}‑{String((y + 1) % 100).padStart(2, "0")} onward</option>)}
         </Select>
-        {(q || rangeF || yearMin) && (
-          <button onClick={() => { setQ(""); setRangeF(""); setYearMin(0); }} className="text-xs font-semibold text-forest hover:underline">Clear</button>
+        <button onClick={() => setShowFilters((s) => !s)}
+          className={`rounded-lg border px-3 py-2 text-sm font-semibold transition ${showFilters || advActive ? "border-forest bg-forest-tint text-forest-dark" : "border-black/10 bg-white text-black/60 hover:bg-forest-tint"}`}>
+          ⚙ Filters{advActive ? ` (${advActive})` : ""}
+        </button>
+        {(q || rangeF || compF || yearMin || yearMax || advActive) && (
+          <button onClick={() => { setQ(""); setRangeF(""); setCompF(""); setYearMin(0); setYearMax(0); setKindF(""); setBudgetF(""); setAreaMin(""); setAreaMax(""); setAmtOp("any"); setAmtA(""); setAmtB(""); }} className="text-xs font-semibold text-forest hover:underline">Clear all</button>
         )}
       </div>
+
+      {showFilters && (
+        <Card className="mb-4 grid grid-cols-1 gap-4 p-4 md:grid-cols-2 lg:grid-cols-4">
+          {/* sanctioned amount */}
+          <div>
+            <div className="mb-1 text-xs font-semibold text-black/60">Sanctioned amount (₹)</div>
+            <div className="flex gap-1.5">
+              <Select value={amtOp} onChange={(e) => setAmtOp(e.target.value)} className="max-w-[110px]">
+                <option value="any">Any</option>
+                <option value="gt">Greater than</option>
+                <option value="lt">Less than</option>
+                <option value="between">Between</option>
+              </Select>
+              {amtOp !== "any" && <Input type="number" placeholder={amtOp === "between" ? "min" : "amount"} value={amtA} onChange={(e) => setAmtA(e.target.value)} />}
+              {amtOp === "between" && <Input type="number" placeholder="max" value={amtB} onChange={(e) => setAmtB(e.target.value)} />}
+            </div>
+          </div>
+          {/* area */}
+          <div>
+            <div className="mb-1 text-xs font-semibold text-black/60">Area (ha)</div>
+            <div className="flex items-center gap-1.5">
+              <Input type="number" step="any" placeholder="min" value={areaMin} onChange={(e) => setAreaMin(e.target.value)} />
+              <span className="text-black/30">–</span>
+              <Input type="number" step="any" placeholder="max" value={areaMax} onChange={(e) => setAreaMax(e.target.value)} />
+            </div>
+          </div>
+          {/* year range (upper bound; lower bound uses the "All years" select above) */}
+          <div>
+            <div className="mb-1 text-xs font-semibold text-black/60">Up to year</div>
+            <Select value={yearMax} onChange={(e) => setYearMax(Number(e.target.value))}>
+              <option value={0}>No upper limit</option>
+              {yearOptions.map((y) => <option key={y} value={y}>{y}‑{String((y + 1) % 100).padStart(2, "0")}</option>)}
+            </Select>
+          </div>
+          {/* kind + budget status */}
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <div className="mb-1 text-xs font-semibold text-black/60">Kind</div>
+              <Select value={kindF} onChange={(e) => setKindF(e.target.value)}>
+                <option value="">All</option>
+                <option value="campa">CAMPA</option>
+                <option value="anr">ANR</option>
+              </Select>
+            </div>
+            <div>
+              <div className="mb-1 text-xs font-semibold text-black/60">Budget</div>
+              <Select value={budgetF} onChange={(e) => setBudgetF(e.target.value)}>
+                <option value="">All</option>
+                <option value="balance">Has balance</option>
+                <option value="fully">Fully disbursed</option>
+                <option value="over">Overspent</option>
+              </Select>
+            </div>
+          </div>
+        </Card>
+      )}
 
       {filtered.length === 0 ? (
         <Card className="p-10 text-center text-sm text-black/40">No projects match.{canEdit ? " Click ＋ New Project to add one." : ""}</Card>
@@ -152,8 +300,8 @@ export function ProjectsClient({ projects, canEdit }: { projects: ProjectNode[];
         <div className="space-y-2.5">
           {filtered.map((p) => {
             const subs = subsFor(p);
-            const sanc = yearMin ? subs.reduce((s, x) => s + x.sanctioned_calc, 0) : p.sanctioned;
-            const disb = yearMin ? subs.reduce((s, x) => s + x.disbursed, 0) : p.disbursed;
+            const sanc = (yearMin || yearMax) ? subs.reduce((s, x) => s + x.sanctioned_calc, 0) : p.sanctioned;
+            const disb = (yearMin || yearMax) ? subs.reduce((s, x) => s + x.disbursed, 0) : p.disbursed;
             const pct = sanc > 0 ? Math.min(100, Math.round((disb / sanc) * 100)) : 0;
             const [title, idTag] = splitName(p.name);
             const isOpen = open[p.id];

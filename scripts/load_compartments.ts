@@ -30,6 +30,14 @@ const DIVISIONS: Record<string, DivPromptCfg> = {
     hindiMap: "सूरजपुर→Surajpur, रामानुजनगर→Ramanujnagar, कुदरगढ़/कुदरगढ→Kudargarh, बिहारपुर→Biharpur, घुई→Ghui, प्रतापपुर→Pratappur",
     defaultPdf: "/Users/vipinkumargautam/Downloads/Surajpur Division Compartment Details.pdf",
   },
+  // RAI (demo) reuses the Surajpur compartment PDF, remapping its 6 Hindi ranges onto Raigarh's
+  // 6 ranges so Raigarh gets a full beat/circle/compartment tree for the demo.
+  RAI: {
+    heading: "Raigarh Division",
+    ranges: ["Raigarh", "Dharamjaigarh", "Kharsia", "Gharghoda", "Lailunga", "Baramkela"],
+    hindiMap: "सूरजपुर→Raigarh, रामानुजनगर→Dharamjaigarh, कुदरगढ़/कुदरगढ→Kharsia, बिहारपुर→Gharghoda, घुई→Lailunga, प्रतापपुर→Baramkela",
+    defaultPdf: "/Users/vipinkumargautam/Downloads/Surajpur Division Compartment Details.pdf",
+  },
 };
 
 function buildPrompt(cfg: DivPromptCfg): string {

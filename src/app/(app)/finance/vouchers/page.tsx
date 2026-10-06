@@ -65,16 +65,27 @@ export default async function VouchersPage({ searchParams }: { searchParams: Pro
   // prefill from ?p=&s=&w= (direct "generate voucher" from a Projects work row)
   const prefill = sp.p ? { project_id: sp.p, subproject_id: sp.s ?? null, work_id: sp.w ?? null } : null;
 
+  // active vendors master → payee dropdown in the builder (graceful if migration not yet run)
+  let vendors: { id: string; name: string; phone: string | null; contact_person: string | null }[] = [];
+  try {
+    const { data } = await supabase.from("vendors").select("id,name,phone,contact_person")
+      .eq("division_id", divisionId).eq("is_active", true).order("name");
+    vendors = (data ?? []) as any[];
+  } catch { /* vendors table not created yet */ }
+
   const role = session?.role ?? "range_maker";
   return (
     <VouchersClient
       vouchers={(vouchers ?? []) as any[]}
       picker={picker}
       ranges={(ranges ?? []) as { id: string; name: string }[]}
+      vendors={vendors}
       role={role}
       rangeId={session?.range_id ?? null}
       perms={{ raise: can(role, "raise"), certify: can(role, "certify"), pass: can(role, "pass") }}
       prefill={prefill}
+      initialFilter={sp.status ?? null}
+      initialMonth={sp.month ?? null}
     />
   );
 }

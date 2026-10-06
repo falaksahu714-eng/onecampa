@@ -31,7 +31,7 @@ function LoginForm() {
       <div className="mb-6 flex items-center gap-3">
         <div className="grid h-11 w-11 place-items-center rounded-xl bg-forest text-2xl">🌿</div>
         <div>
-          <div className="text-lg font-extrabold text-forest-dark">Forest Finance</div>
+          <div className="text-lg font-extrabold text-forest-dark">CAMPA One</div>
           <div className="text-xs text-black/50">Chhattisgarh Forest Department</div>
         </div>
       </div>
