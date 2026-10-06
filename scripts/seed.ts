@@ -126,21 +126,6 @@ const RAIGARH: DivisionConfig = {
   ],
 };
 
-// ---- Bastar (BAS) — DEMO division; DFO + SDO logins (plus admin + RFO for the voucher chain) ----
-const BASTAR: DivisionConfig = {
-  division: { name: "Bastar Division", name_hi: "बस्तर वनमंडल", code: "BAS" },
-  subDivisions: [
-    { name: "Sub Division Jagdalpur", ranges: ["Jagdalpur", "Bastar", "Bakawand"] },
-    { name: "Sub Division Darbha", ranges: ["Darbha", "Tokapal"] },
-  ],
-  officers: [
-    { full_name: "Bastar Division Admin", email: "admin.bastar@forestfinance.in", phone: "9000020001", role: "admin" },
-    { full_name: "DFO Bastar", email: "dfo.bastar@forestfinance.in", phone: "9000020002", role: "dfo" },
-    { full_name: "RFO Jagdalpur (Maker)", email: "rfo.bastar@forestfinance.in", phone: "9000020003", role: "range_maker", range: "Jagdalpur" },
-    { full_name: "SDO Jagdalpur (Checker)", email: "sdo.bastar@forestfinance.in", phone: "9000020004", role: "range_checker", range: "Jagdalpur" },
-  ],
-};
-
 // ---- Dantewada (DAN) — CAMPA APO 2026-27 coupe/budget PDFs (Chhattisgarh) ----
 // Seeded with org tree only (no officer roster was supplied) — add logins later in
 // Admin → Users. Range leaf names are plain (like Surajpur) so Gemini maps the Hindi
@@ -153,7 +138,7 @@ const DANTEWADA: DivisionConfig = {
   officers: [],
 };
 
-const CONFIGS: Record<string, DivisionConfig> = { KWD: KAWARDHA, SUR: SURAJPUR, RAI: RAIGARH, BAS: BASTAR, DAN: DANTEWADA };
+const CONFIGS: Record<string, DivisionConfig> = { KWD: KAWARDHA, SUR: SURAJPUR, RAI: RAIGARH, DAN: DANTEWADA };
 
 function pickConfig(): DivisionConfig {
   const arg = process.argv.find((a) => a.startsWith("--division="));

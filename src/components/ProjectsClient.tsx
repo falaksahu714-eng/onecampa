@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useDeferredValue, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Card, Badge, Modal, Field, Input, Select } from "@/components/ui";
 import { useToast, useConfirm } from "@/components/feedback";
@@ -23,6 +23,7 @@ export interface SubNode {
 export interface ProjectNode {
   id: string; name: string; scheme: string | null; year: string | null; kind: string | null;
   area_ha: number | null; description: string | null; source_pdf: string | null; range_name: string | null;
+  division_name?: string | null;
   sanctioned: number; disbursed: number; subprojects: SubNode[];
 }
 
@@ -55,11 +56,11 @@ function compartmentOf(name: string): string | null {
 }
 
 export function ProjectsClient({
-  projects, canEdit, divisions = [], activeDivisionId = null, canSwitchDivision = false, initialRange = null,
+  projects, canEdit, divisions = [], activeDivisionId = null, canSwitchDivision = false, initialRange = null, showAll = false,
 }: {
   projects: ProjectNode[]; canEdit: boolean;
   divisions?: { id: string; name: string; code: string | null }[];
-  activeDivisionId?: string | null; canSwitchDivision?: boolean; initialRange?: string | null;
+  activeDivisionId?: string | null; canSwitchDivision?: boolean; initialRange?: string | null; showAll?: boolean;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -107,12 +108,32 @@ export function ProjectsClient({
 
   const toggle = (id: string) => setOpen((o) => ({ ...o, [id]: !o[id] }));
 
-  async function onSwitchDivision(id: string) {
-    if (!id) return;
+  async function onDivisionChange(value: string) {
+    if (!value) return;
+    if (value === "__all__") { setSwitching(true); router.push("/finance/projects?all=1"); return; }
     setSwitching(true);
-    await switchDivision(id);
+    await switchDivision(value);
+    router.push("/finance/projects");
     router.refresh();
   }
+
+  // defer the search term so typing stays responsive on large project lists
+  const dq = useDeferredValue(q);
+  // precompute per-project lookups once (instead of rebuilding over every work on each keystroke)
+  const compById = useMemo(() => {
+    const m = new Map<string, string | null>();
+    projects.forEach((p) => m.set(p.id, compartmentOf(p.name)));
+    return m;
+  }, [projects]);
+  const hayById = useMemo(() => {
+    const m = new Map<string, string>();
+    projects.forEach((p) => m.set(
+      p.id,
+      (p.name + " " + (p.range_name ?? "") + " " + (p.division_name ?? "") + " " +
+        p.subprojects.map((s) => s.name + " " + s.works.map((w) => w.name).join(" ")).join(" ")).toLowerCase()
+    ));
+    return m;
+  }, [projects]);
 
   const rangeOptions = useMemo(
     () => Array.from(new Set(projects.map((p) => p.range_name).filter(Boolean))).sort() as string[],
@@ -120,9 +141,9 @@ export function ProjectsClient({
   );
   const compOptions = useMemo(() => {
     const set = new Set<string>();
-    projects.forEach((p) => { const c = compartmentOf(p.name); if (c) set.add(c); });
+    projects.forEach((p) => { const c = compById.get(p.id); if (c) set.add(c); });
     return Array.from(set).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-  }, [projects]);
+  }, [projects, compById]);
   const yearOptions = useMemo(() => {
     const ys = new Set<number>();
     projects.forEach((p) => p.subprojects.forEach((sp) => { const y = startYear(sp.name); if (y) ys.add(y); }));
@@ -141,9 +162,10 @@ export function ProjectsClient({
       : p.subprojects;
 
   const filtered = useMemo(() => {
+    const needle = dq.trim().toLowerCase();
     return projects
       .filter((p) => !rangeF || p.range_name === rangeF)
-      .filter((p) => !compF || compartmentOf(p.name) === compF)
+      .filter((p) => !compF || compById.get(p.id) === compF)
       .filter((p) => !(yearMin || yearMax) || subsFor(p).length > 0)
       .filter((p) => areaOk(p.area_ha))
       .filter((p) => !kindF || (p.kind ?? "") === kindF)
@@ -153,12 +175,8 @@ export function ProjectsClient({
         const disb = (yearMin || yearMax) ? subs.reduce((s, x) => s + x.disbursed, 0) : p.disbursed;
         return amountOk(sanc) && budgetOk(sanc, disb);
       })
-      .filter((p) => {
-        if (!q.trim()) return true;
-        const hay = (p.name + " " + (p.range_name ?? "") + " " + p.subprojects.map((s) => s.name + " " + s.works.map((w) => w.name).join(" ")).join(" ")).toLowerCase();
-        return hay.includes(q.toLowerCase());
-      });
-  }, [projects, q, rangeF, compF, yearMin, yearMax, kindF, budgetF, areaMin, areaMax, amtOp, amtA, amtB]);
+      .filter((p) => !needle || (hayById.get(p.id) ?? "").includes(needle));
+  }, [projects, dq, rangeF, compF, yearMin, yearMax, kindF, budgetF, areaMin, areaMax, amtOp, amtA, amtB, compById, hayById]);
 
   // summary respects filters (and year toggle)
   const summary = useMemo(() => {
@@ -213,7 +231,8 @@ export function ProjectsClient({
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <Input placeholder="Search project, coupe, work…" value={q} onChange={(e) => setQ(e.target.value)} className="max-w-xs" />
         {canSwitchDivision && divisions.length > 0 && (
-          <Select value={activeDivisionId ?? ""} onChange={(e) => onSwitchDivision(e.target.value)} disabled={switching} className="max-w-[200px]">
+          <Select value={showAll ? "__all__" : (activeDivisionId ?? "")} onChange={(e) => onDivisionChange(e.target.value)} disabled={switching} className="max-w-[220px]">
+            <option value="__all__">🌐 All divisions</option>
             {divisions.map((d) => <option key={d.id} value={d.id}>🏢 {d.name}{d.code ? ` (${d.code})` : ""}</option>)}
           </Select>
         )}
@@ -315,6 +334,7 @@ export function ProjectsClient({
                       <span className="truncate font-semibold text-forest-dark" title={title}>{title}</span>
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-black/50">
+                      {showAll && p.division_name && <Badge className="bg-forest-dark text-white">🏢 {p.division_name}</Badge>}
                       {p.range_name && <Badge className="bg-forest-tint text-forest-dark">📍 {p.range_name}</Badge>}
                       {p.scheme && <Badge className="bg-black/[.05] text-black/60">{p.scheme}</Badge>}
                       {p.year && <Badge className="bg-black/[.05] text-black/60">{p.year}</Badge>}

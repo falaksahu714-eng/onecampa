@@ -9,25 +9,31 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const session = await getSession();
   const supabase = db();
   const divisionId = (await activeDivisionId(session)) ?? "";
+  const canSwitchDivision = !!session && isGlobalDivisionRole(session.role);
+  const showAll = sp.all === "1" && canSwitchDivision;
 
-  // range roles see only their own range; DFO/Admin see the whole division
+  // range roles see only their own range; DFO/Admin see the whole division;
+  // global roles in "All divisions" mode see every division at once.
   const rids = await scopeRangeIds(session);
-  let projQ = supabase.from("projects").select("*").eq("division_id", divisionId).order("created_at", { ascending: true });
+  let projQ = supabase.from("projects").select("*").order("created_at", { ascending: true });
+  if (!showAll) projQ = projQ.eq("division_id", divisionId);
   if (rids) projQ = projQ.in("range_id", rids);
   const { data: projects } = await projQ;
   const pids = (projects ?? []).map((p: any) => p.id);
 
-  const [{ data: subprojects }, { data: works }, { data: pBud }, { data: spBud }, { data: ranges }, { data: vouchers }] =
+  const [{ data: subprojects }, { data: works }, { data: pBud }, { data: spBud }, { data: ranges }, { data: vouchers }, { data: divisions }] =
     await Promise.all([
       pids.length ? supabase.from("subprojects").select("*").in("project_id", pids).order("sort_order", { ascending: true }) : Promise.resolve({ data: [] as any[] }),
       pids.length ? supabase.from("works").select("*").in("project_id", pids).order("sort_order", { ascending: true }) : Promise.resolve({ data: [] as any[] }),
       pids.length ? supabase.from("v_project_budget").select("*").in("project_id", pids) : Promise.resolve({ data: [] as any[] }),
       pids.length ? supabase.from("v_subproject_budget").select("*").in("project_id", pids) : Promise.resolve({ data: [] as any[] }),
-      supabase.from("ranges").select("id,name").eq("division_id", divisionId),
+      showAll ? supabase.from("ranges").select("id,name,division_id") : supabase.from("ranges").select("id,name").eq("division_id", divisionId),
       pids.length ? supabase.from("vouchers").select("work_id,total_amount,status").in("project_id", pids).neq("status", "returned") : Promise.resolve({ data: [] as any[] }),
+      canSwitchDivision ? supabase.from("divisions").select("id,name,code").order("name") : Promise.resolve({ data: [] as any[] }),
     ]);
 
   const rangeName = new Map((ranges ?? []).map((r: any) => [r.id, r.name]));
+  const divName = new Map((divisions ?? []).map((d: any) => [d.id, d.name]));
   // per-work disbursed (sum of non-returned vouchers booked to each work) → drives "available"
   const workDisbursed = new Map<string, number>();
   for (const v of vouchers ?? []) {
@@ -57,29 +63,25 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const tree: ProjectNode[] = (projects ?? []).map((p: any) => ({
     ...p,
     range_name: p.range_id ? rangeName.get(p.range_id) ?? null : null,
+    division_name: showAll ? (divName.get(p.division_id) ?? null) : null,
     sanctioned: Number(pB.get(p.id)?.sanctioned ?? 0),
     disbursed: Number(pB.get(p.id)?.disbursed ?? 0),
     subprojects: subsByProject.get(p.id) ?? [],
   }));
 
-  const canEdit = session?.role === "admin" || session?.role === "dfo" || session?.role === "range_maker";
-
-  // super_admin / CAMPA execs can switch division right from the filter bar
-  const canSwitchDivision = !!session && isGlobalDivisionRole(session.role);
-  let divisions: { id: string; name: string; code: string | null }[] = [];
-  if (canSwitchDivision) {
-    const { data } = await supabase.from("divisions").select("id,name,code").order("name");
-    divisions = data ?? [];
-  }
+  // editing targets the active division (cookie); disable it in cross-division "All" view
+  const roleCanEdit = session?.role === "admin" || session?.role === "dfo" || session?.role === "range_maker";
+  const canEdit = roleCanEdit && !showAll;
 
   return (
     <ProjectsClient
       projects={tree}
       canEdit={canEdit}
-      divisions={divisions}
+      divisions={(divisions ?? []) as { id: string; name: string; code: string | null }[]}
       activeDivisionId={divisionId || null}
       canSwitchDivision={canSwitchDivision}
       initialRange={sp.range ?? null}
+      showAll={showAll}
     />
   );
 }

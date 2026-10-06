@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Card, Select } from "@/components/ui";
-import { ChartCard, BarChart, HBarChart, type Point } from "@/components/Charts";
+import { ChartCard, BarChart, HBarChart, Donut, type Point } from "@/components/Charts";
 import { fmt, fmtL } from "@/lib/utils";
 import { switchDivision } from "@/app/(app)/actions";
 
@@ -70,14 +70,16 @@ export function ExecDashboardClient({ rows }: { rows: DivisionRow[] }) {
     return copy;
   }, [visible, sort]);
 
-  // per-district chart series (sorted desc), respecting the district selection
+  // per-district chart series (sorted desc), respecting the district selection.
+  // each point carries its division id so clicking a bar/slice drills into that district.
   const mk = (key: keyof DivisionRow): Point[] =>
     [...visible]
-      .map((r) => ({ label: r.code ?? r.name, value: Math.round(Number(r[key]) || 0), hint: r.name }))
+      .map((r) => ({ id: r.id, label: r.code ?? r.name, value: Math.round(Number(r[key]) || 0), hint: r.name }))
       .sort((a, b) => b.value - a.value);
   const utilData: Point[] = [...visible]
-    .map((r) => ({ label: r.code ?? r.name, value: pct(r.disbursed, r.sanctioned), hint: r.name }))
+    .map((r) => ({ id: r.id, label: r.code ?? r.name, value: pct(r.disbursed, r.sanctioned), hint: r.name }))
     .sort((a, b) => b.value - a.value);
+  const onBar = (d: Point) => { if (d.id && !drilling) drillInto(d.id); };
 
   const scopeLabel = allSelected ? "all districts" : `${selected.size} of ${rows.length} districts`;
   const kpis = [
@@ -145,24 +147,31 @@ export function ExecDashboardClient({ rows }: { rows: DivisionRow[] }) {
                   </Card>
                 ))}
               </div>
+              <p className="mb-2 text-xs text-black/40">Tip: click any bar, column or slice to open that district’s projects →</p>
               <div className="mb-6 grid grid-cols-1 gap-4 lg:grid-cols-2">
-                <ChartCard title="Sanctioned by district" subtitle="Total sanctioned (₹)">
-                  <HBarChart data={mk("sanctioned")} valueFmt={fmtL} />
+                <ChartCard title="Sanctioned by district" subtitle="Total sanctioned (₹) · click to open">
+                  <HBarChart data={mk("sanctioned")} valueFmt={fmtL} onBarClick={onBar} />
                 </ChartCard>
-                <ChartCard title="Disbursed by district" subtitle="Released so far (₹)">
-                  <HBarChart data={mk("disbursed")} valueFmt={fmtL} />
+                <ChartCard title="Disbursement share" subtitle="Share of ₹ released · click a slice">
+                  <Donut data={mk("disbursed")} valueFmt={fmtL} onBarClick={onBar} />
                 </ChartCard>
-                <ChartCard title="Utilisation by district" subtitle="Disbursed ÷ sanctioned">
-                  <HBarChart data={utilData} unit="%" />
+                <ChartCard title="Disbursed by district" subtitle="Released so far (₹) · click to open">
+                  <HBarChart data={mk("disbursed")} valueFmt={fmtL} onBarClick={onBar} />
                 </ChartCard>
-                <ChartCard title="Avg execution progress" subtitle="Work-tracker % per district">
-                  <HBarChart data={mk("avgProgress")} unit="%" />
+                <ChartCard title="Utilisation by district" subtitle="Disbursed ÷ sanctioned · click to open">
+                  <HBarChart data={utilData} unit="%" onBarClick={onBar} />
                 </ChartCard>
-                <ChartCard title="Projects by district" subtitle="Count of projects">
-                  <BarChart data={mk("projects")} />
+                <ChartCard title="Projects by district" subtitle="Count of projects · click a column">
+                  <BarChart data={mk("projects")} onBarClick={onBar} />
                 </ChartCard>
-                <ChartCard title="Pending vouchers by district" subtitle="Raised + certified, awaiting pass">
-                  <HBarChart data={mk("pending")} />
+                <ChartCard title="Avg execution progress" subtitle="Work-tracker % · click a column">
+                  <BarChart data={mk("avgProgress")} unit="%" onBarClick={onBar} />
+                </ChartCard>
+                <ChartCard title="Works by district" subtitle="Count of works · click to open">
+                  <HBarChart data={mk("works")} onBarClick={onBar} />
+                </ChartCard>
+                <ChartCard title="Pending vouchers by district" subtitle="Raised + certified · click to open">
+                  <HBarChart data={mk("pending")} onBarClick={onBar} />
                 </ChartCard>
               </div>
 
