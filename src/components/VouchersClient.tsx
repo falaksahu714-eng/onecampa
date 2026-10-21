@@ -5,11 +5,11 @@ import { useRouter } from "next/navigation";
 import { Button, Card, StatusBadge, Modal, Field, Input, Select } from "@/components/ui";
 import { useToast } from "@/components/feedback";
 import { fmt, fmtL, rupeesWords, todayISO } from "@/lib/utils";
-import type { Role, VoucherParticular } from "@/lib/types";
-import { raiseVoucher, editVoucher, certifyVoucher, passVoucher, returnVoucher } from "@/app/(app)/finance/vouchers/actions";
+import type { Role, VoucherParticular, WorkCategory } from "@/lib/types";
+import { raiseVoucher, editVoucher, certifyVoucher, passVoucher, returnVoucher, markVoucherPaid, unmarkVoucherPaid } from "@/app/(app)/finance/vouchers/actions";
 import { createVendorInline } from "@/app/(app)/finance/vendors/actions";
 
-export interface PickerWork { id: string; name: string; amount: number; disbursed: number; }
+export interface PickerWork { id: string; name: string; amount: number; disbursed: number; category?: WorkCategory | null; }
 export interface PickerSub { id: string; name: string; sanctioned: number; disbursed: number; works: PickerWork[]; }
 export interface PickerProject { id: string; name: string; sanctioned: number; disbursed: number; subprojects: PickerSub[]; }
 export interface Vendor { id: string; name: string; phone: string | null; contact_person: string | null; }
@@ -21,6 +21,9 @@ interface Voucher {
   project_id: string | null; subproject_id: string | null; work_id: string | null;
   payee_contact: string | null; work_from: string | null; work_to: string | null;
   particulars: VoucherParticular[]; labour_mandays: number | null; labour_rate: number | null; labour_amount: number | null;
+  gst_rate: number | null; gst_amount: number | null; tds_rate: number | null; tds_amount: number | null; net_payable: number | null;
+  bank_paid?: boolean | null; bank_ref?: string | null; bank_paid_at?: string | null;
+  work_category?: WorkCategory | null;
   return_remark: string | null; created_at: string; passed_at?: string | null;
 }
 
@@ -30,7 +33,7 @@ const isPending = (v: Voucher) => v.status === "raised" || v.status === "certifi
 const monthOf = (v: Voucher) => String(v.passed_at || v.created_at).slice(0, 7);
 const countFor = (vs: Voucher[], f: Filter) =>
   f === "all" ? vs.length : f === "pending" ? vs.filter(isPending).length : vs.filter((v) => v.status === f).length;
-const emptyRow = (): VoucherParticular => ({ sno: 0, desc: "", sor: "", qty: null, unit: "", rate: null, amount: 0 });
+const emptyRow = (): VoucherParticular => ({ sno: 0, desc: "", qty: null, unit: "", rate: null, amount: 0 });
 
 export function VouchersClient({
   vouchers, picker, ranges, vendors, role, rangeId, perms, prefill, initialFilter = null, initialMonth = null,
@@ -43,6 +46,9 @@ export function VouchersClient({
   const toast = useToast();
   const [returnFor, setReturnFor] = useState<Voucher | null>(null);
   const [returnRemark, setReturnRemark] = useState("");
+  const [bankFor, setBankFor] = useState<Voucher | null>(null);
+  const [bankRef, setBankRef] = useState("");
+  const [bankDate, setBankDate] = useState(todayISO());
   const [filter, setFilter] = useState<Filter>(
     (FILTERS as readonly string[]).includes(initialFilter ?? "") ? (initialFilter as Filter) : "all"
   );
@@ -53,18 +59,20 @@ export function VouchersClient({
   // search + advanced filters
   const [q, setQ] = useState("");
   const [rangeF, setRangeF] = useState("");
+  const [typeF, setTypeF] = useState("");          // "" | labour | composite | material
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [amtOp, setAmtOp] = useState("any");       // any | gt | lt | between
   const [amtA, setAmtA] = useState("");
   const [amtB, setAmtB] = useState("");
   const [showFilters, setShowFilters] = useState(false);
-  const advActive = [rangeF, dateFrom, dateTo, amtOp !== "any" ? "1" : ""].filter(Boolean).length;
+  const advActive = [rangeF, typeF, dateFrom, dateTo, amtOp !== "any" ? "1" : ""].filter(Boolean).length;
 
   const list = useMemo(() => {
     let out = filter === "all" ? vouchers : filter === "pending" ? vouchers.filter(isPending) : vouchers.filter((v) => v.status === filter);
     if (month) out = out.filter((v) => monthOf(v) === month);
     if (rangeF) out = out.filter((v) => v.range_id === rangeF);
+    if (typeF) out = out.filter((v) => v.work_category === typeF);
     if (dateFrom) out = out.filter((v) => String(v.created_at).slice(0, 10) >= dateFrom);
     if (dateTo) out = out.filter((v) => String(v.created_at).slice(0, 10) <= dateTo);
     const a = parseFloat(amtA), b = parseFloat(amtB);
@@ -76,7 +84,7 @@ export function VouchersClient({
       out = out.filter((v) => `${v.payee_name ?? ""} ${v.challan_no ?? ""} ${v.project_name ?? ""} ${v.head_of_service ?? ""}`.toLowerCase().includes(s));
     }
     return out;
-  }, [vouchers, filter, month, rangeF, dateFrom, dateTo, amtOp, amtA, amtB, q]);
+  }, [vouchers, filter, month, rangeF, typeF, dateFrom, dateTo, amtOp, amtA, amtB, q]);
 
   async function run(fn: () => Promise<{ ok: boolean; error?: string }>, okMsg?: string) {
     setBusy(true);
@@ -90,6 +98,13 @@ export function VouchersClient({
     setReturnFor(null);
     await run(() => returnVoucher(v.id, returnRemark), "Voucher returned");
     setReturnRemark("");
+  }
+  function openBank(v: Voucher) { setBankRef(v.bank_ref ?? ""); setBankDate(v.bank_paid_at ? String(v.bank_paid_at).slice(0, 10) : todayISO()); setBankFor(v); }
+  async function submitBank() {
+    if (!bankFor) return;
+    const v = bankFor;
+    setBankFor(null);
+    await run(() => markVoucherPaid(v.id, bankRef || null, bankDate || null), "Marked paid in bank");
   }
 
   function openNew() { setEditing(null); setShowBuilder(true); }
@@ -131,7 +146,7 @@ export function VouchersClient({
           ⚙ Filters{advActive ? ` (${advActive})` : ""}
         </button>
         {(q || advActive || month) && (
-          <button onClick={() => { setQ(""); setRangeF(""); setDateFrom(""); setDateTo(""); setAmtOp("any"); setAmtA(""); setAmtB(""); setMonth(null); }} className="text-xs font-semibold text-forest hover:underline">Clear all</button>
+          <button onClick={() => { setQ(""); setRangeF(""); setTypeF(""); setDateFrom(""); setDateTo(""); setAmtOp("any"); setAmtA(""); setAmtB(""); setMonth(null); }} className="text-xs font-semibold text-forest hover:underline">Clear all</button>
         )}
       </div>
 
@@ -165,6 +180,15 @@ export function VouchersClient({
               {ranges.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
             </Select>
           </div>
+          <div>
+            <div className="mb-1 text-xs font-semibold text-black/60">Work type</div>
+            <Select value={typeF} onChange={(e) => setTypeF(e.target.value)}>
+              <option value="">All types</option>
+              <option value="labour">Labour</option>
+              <option value="composite">Composite</option>
+              <option value="material">Material</option>
+            </Select>
+          </div>
         </Card>
       )}
 
@@ -177,12 +201,18 @@ export function VouchersClient({
             const canPass = perms.pass && v.status === "certified";
             const canReturn = (perms.certify || perms.pass) && (v.status === "raised" || v.status === "certified");
             const canEdit = perms.raise && v.status === "raised";
+            const canBank = perms.pass && v.status === "passed";
             return (
               <Card key={v.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
                 <div className="min-w-[180px] flex-1">
                   <div className="flex items-center gap-2">
                     <span className="font-bold text-forest-dark">{v.challan_no}</span>
                     <StatusBadge status={v.status} />
+                    {v.bank_paid && (
+                      <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-700" title={v.bank_ref ? `UTR/Ref: ${v.bank_ref}` : "Paid in bank"}>
+                        💳 Paid in bank
+                      </span>
+                    )}
                   </div>
                   <div className="text-xs text-black/50">
                     {v.payee_name}{v.head_of_service ? ` · ${v.head_of_service}` : ""}
@@ -198,6 +228,8 @@ export function VouchersClient({
                   {canEdit && <Button size="sm" variant="ghost" onClick={() => openEdit(v)}>✎ Edit</Button>}
                   {canCertify && <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => certifyVoucher(v.id), "Voucher certified")}>✅ Certify</Button>}
                   {canPass && <Button size="sm" disabled={busy} onClick={() => run(() => passVoucher(v.id), "Voucher passed & disbursed")}>💵 Pass</Button>}
+                  {canBank && !v.bank_paid && <Button size="sm" variant="outline" disabled={busy} onClick={() => openBank(v)}>💳 Mark paid</Button>}
+                  {canBank && v.bank_paid && <Button size="sm" variant="ghost" disabled={busy} onClick={() => run(() => unmarkVoucherPaid(v.id), "Bank payment cleared")}>↺ Undo paid</Button>}
                   {canReturn && (
                     <Button size="sm" variant="danger" disabled={busy} onClick={() => { setReturnRemark(""); setReturnFor(v); }}>↩ Return</Button>
                   )}
@@ -224,6 +256,21 @@ export function VouchersClient({
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setReturnFor(null)}>Cancel</Button>
             <Button variant="danger" disabled={busy} onClick={submitReturn}>↩ Return voucher</Button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal open={!!bankFor} onClose={() => setBankFor(null)} title={`Mark ${bankFor?.challan_no ?? "voucher"} paid in bank`}>
+        <div className="space-y-3">
+          <Field label="UTR / Bank reference (optional)">
+            <Input value={bankRef} onChange={(e) => setBankRef(e.target.value)} placeholder="e.g. NEFT UTR / cheque no." autoFocus />
+          </Field>
+          <Field label="Payment date">
+            <Input type="date" value={bankDate} onChange={(e) => setBankDate(e.target.value)} />
+          </Field>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setBankFor(null)}>Cancel</Button>
+            <Button disabled={busy} onClick={submitBank}>💳 Confirm paid</Button>
           </div>
         </div>
       </Modal>
@@ -272,6 +319,8 @@ function Builder({
   const [rows, setRows] = useState<VoucherParticular[]>(initial?.particulars?.length ? initial.particulars : [emptyRow()]);
   const [mandays, setMandays] = useState<string>(initial?.labour_mandays?.toString() ?? "");
   const [wage, setWage] = useState<string>(initial?.labour_rate?.toString() ?? "");
+  const [gstRate, setGstRate] = useState<string>(initial?.gst_rate?.toString() ?? "");
+  const [tdsRate, setTdsRate] = useState<string>(initial?.tds_rate?.toString() ?? "");
   const [busy, setBusy] = useState(false);
 
   const proj = picker.find((p) => p.id === projectId);
@@ -279,6 +328,9 @@ function Builder({
   const work = sub?.works.find((w) => w.id === workId);
   const labourAmount = (parseFloat(mandays) || 0) * (parseFloat(wage) || 0);
   const total = useMemo(() => rows.reduce((s, r) => s + (Number(r.amount) || 0), 0) + labourAmount, [rows, labourAmount]);
+  const gstAmount = Math.round(total * (parseFloat(gstRate) || 0)) / 100;
+  const tdsAmount = Math.round(total * (parseFloat(tdsRate) || 0)) / 100;
+  const netPayable = total - gstAmount - tdsAmount;
 
   // Budget check (warn-only): compare the total against what's left on the most specific link.
   // When editing, add this voucher's own amount back so it isn't counted against itself.
@@ -319,7 +371,10 @@ function Builder({
       project_name: proj?.name ?? null, head_of_service: head || null,
       payee_name: payee, payee_contact: contact || null, work_from: from || null, work_to: to || null,
       particulars, labour_mandays: parseFloat(mandays) || null, labour_rate: parseFloat(wage) || null,
-      labour_amount: labourAmount || null, range_id: needsRange ? rangeSel : null,
+      labour_amount: labourAmount || null,
+      gst_rate: parseFloat(gstRate) || null, gst_amount: gstAmount || null,
+      tds_rate: parseFloat(tdsRate) || null, tds_amount: tdsAmount || null,
+      range_id: needsRange ? rangeSel : null,
     };
     const res = initial ? await editVoucher(initial.id, payload) : await raiseVoucher(payload);
     if (!res.ok) { toast.error(res.error || "Couldn't save voucher"); setBusy(false); return; }
@@ -330,25 +385,30 @@ function Builder({
   return (
     <Modal open onClose={onClose} title={initial ? `Edit ${initial.challan_no}` : "New Voucher (IX-59)"} wide>
       <div className="space-y-3">
-        {vendorList.length > 0 && (
-          <Field label="Choose a saved vendor / payee">
-            <Select value={vendorList.find((v) => v.name.toLowerCase() === payee.trim().toLowerCase())?.id ?? ""}
-              onChange={(e) => pickVendor(e.target.value)}>
-              <option value="">— pick from vendor list, or type below —</option>
-              {vendorList.map((v) => <option key={v.id} value={v.id}>{v.name}{v.phone ? ` · ${v.phone}` : ""}</option>)}
-            </Select>
-          </Field>
-        )}
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Paid to / Payee *"><Input value={payee} onChange={(e) => setPayee(e.target.value)} placeholder="e.g. Kuwar Singh" /></Field>
-          <Field label="Contact / Aadhaar last-4"><Input value={contact} onChange={(e) => setContact(e.target.value)} /></Field>
+        <div className="rounded-xl border border-forest/30 bg-forest-tint/60 px-4 py-3">
+          <div className="mb-1 text-xs font-bold uppercase tracking-wide text-forest-dark">Paid to</div>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Payee name *"><Input value={payee} onChange={(e) => setPayee(e.target.value)} placeholder="e.g. Kuwar Singh" /></Field>
+            <Field label="Contact / Aadhaar last-4"><Input value={contact} onChange={(e) => setContact(e.target.value)} /></Field>
+          </div>
+          {vendorList.length > 0 && (
+            <div className="mt-2">
+              <Field label="…or choose a saved vendor / payee">
+                <Select value={vendorList.find((v) => v.name.toLowerCase() === payee.trim().toLowerCase())?.id ?? ""}
+                  onChange={(e) => pickVendor(e.target.value)}>
+                  <option value="">— pick from vendor list, or type above —</option>
+                  {vendorList.map((v) => <option key={v.id} value={v.id}>{v.name}{v.phone ? ` · ${v.phone}` : ""}</option>)}
+                </Select>
+              </Field>
+            </div>
+          )}
+          {payee.trim() && !payeeMatches(payee) && (
+            <button type="button" onClick={saveAsVendor} disabled={savingVendor}
+              className="mt-2 text-xs font-semibold text-forest hover:underline disabled:opacity-50">
+              {savingVendor ? "Saving…" : `＋ Save "${payee.trim()}" to the vendor list for next time`}
+            </button>
+          )}
         </div>
-        {payee.trim() && !payeeMatches(payee) && (
-          <button type="button" onClick={saveAsVendor} disabled={savingVendor}
-            className="text-xs font-semibold text-forest hover:underline disabled:opacity-50">
-            {savingVendor ? "Saving…" : `＋ Save "${payee.trim()}" to the vendor list for next time`}
-          </button>
-        )}
         {needsRange && (
           <Field label="Range * (you are division-level, choose the range)">
             <Select value={rangeSel} onChange={(e) => setRangeSel(e.target.value)}>
@@ -385,9 +445,8 @@ function Builder({
           <div className="mb-1 text-xs font-semibold text-black/60">Particulars</div>
           <div className="space-y-1">
             {rows.map((r, i) => (
-              <div key={i} className="grid grid-cols-[1fr_70px_60px_60px_70px_90px_24px] items-center gap-1">
+              <div key={i} className="grid grid-cols-[1fr_60px_60px_70px_90px_24px] items-center gap-1">
                 <Input placeholder="Description" value={r.desc} onChange={(e) => setRow(i, { desc: e.target.value })} />
-                <Input placeholder="SOR" value={r.sor ?? ""} onChange={(e) => setRow(i, { sor: e.target.value })} />
                 <Input placeholder="Qty" type="number" value={r.qty ?? ""} onChange={(e) => setRow(i, { qty: parseFloat(e.target.value) || null })} />
                 <Input placeholder="Unit" value={r.unit ?? ""} onChange={(e) => setRow(i, { unit: e.target.value })} />
                 <Input placeholder="Rate" type="number" value={r.rate ?? ""} onChange={(e) => setRow(i, { rate: parseFloat(e.target.value) || null })} />
@@ -403,6 +462,22 @@ function Builder({
           <Field label="Labour (mandays)"><Input type="number" value={mandays} onChange={(e) => setMandays(e.target.value)} /></Field>
           <Field label="Wage ₹/manday"><Input type="number" value={wage} onChange={(e) => setWage(e.target.value)} /></Field>
           <Field label="Labour total ₹"><Input value={labourAmount ? fmt(labourAmount) : ""} readOnly /></Field>
+        </div>
+
+        <div className="rounded-xl border border-black/10 bg-black/[0.02] px-4 py-3">
+          <div className="mb-2 text-xs font-semibold text-black/60">GST &amp; TDS deductions {work?.category ? `· work type: ${work.category}` : ""}</div>
+          <div className="grid grid-cols-4 gap-3">
+            <Field label="GST %"><Input type="number" value={gstRate} onChange={(e) => setGstRate(e.target.value)} placeholder="0" /></Field>
+            <Field label="GST ₹"><Input value={gstAmount ? fmt(gstAmount) : ""} readOnly /></Field>
+            <Field label="TDS %"><Input type="number" value={tdsRate} onChange={(e) => setTdsRate(e.target.value)} placeholder="0" /></Field>
+            <Field label="TDS ₹"><Input value={tdsAmount ? fmt(tdsAmount) : ""} readOnly /></Field>
+          </div>
+          {(gstAmount > 0 || tdsAmount > 0) && (
+            <div className="mt-2 flex items-center justify-between text-sm">
+              <span className="text-black/50">Net payable after deductions</span>
+              <span className="font-bold text-forest-dark">{fmt(netPayable)}</span>
+            </div>
+          )}
         </div>
 
         <div className="flex items-center justify-between rounded-xl border border-black/5 bg-forest-tint px-4 py-3">

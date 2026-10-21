@@ -42,7 +42,13 @@ export interface VoucherPayload {
   head_of_service?: string | null; payee_name: string; payee_contact?: string | null;
   work_from?: string | null; work_to?: string | null;
   particulars: VoucherParticular[]; labour_mandays?: number | null; labour_rate?: number | null; labour_amount?: number | null;
+  gst_rate?: number | null; gst_amount?: number | null; tds_rate?: number | null; tds_amount?: number | null;
   range_id?: string | null;
+}
+
+/** Net payable after GST/TDS deductions (both treated as deductions from the gross total). */
+function computeNet(total: number, gstAmount?: number | null, tdsAmount?: number | null) {
+  return total - (Number(gstAmount) || 0) - (Number(tdsAmount) || 0);
 }
 
 // ---------- RAISE ----------
@@ -76,6 +82,9 @@ export async function raiseVoucher(payload: VoucherPayload): Promise<ActionResul
     work_from: payload.work_from || null, work_to: payload.work_to || null,
     particulars: payload.particulars || [],
     labour_mandays: payload.labour_mandays ?? null, labour_rate: payload.labour_rate ?? null, labour_amount: payload.labour_amount ?? null,
+    gst_rate: payload.gst_rate ?? null, gst_amount: payload.gst_amount ?? null,
+    tds_rate: payload.tds_rate ?? null, tds_amount: payload.tds_amount ?? null,
+    net_payable: computeNet(total, payload.gst_amount, payload.tds_amount),
     total_amount: total, amount_words: rupeesWords(total),
     status: "raised" as const, raised_by: s.sub, raised_at: new Date().toISOString(),
   };
@@ -105,6 +114,9 @@ export async function editVoucher(id: string, payload: VoucherPayload): Promise<
     work_from: payload.work_from || null, work_to: payload.work_to || null,
     particulars: payload.particulars || [], labour_mandays: payload.labour_mandays ?? null,
     labour_rate: payload.labour_rate ?? null, labour_amount: payload.labour_amount ?? null,
+    gst_rate: payload.gst_rate ?? null, gst_amount: payload.gst_amount ?? null,
+    tds_rate: payload.tds_rate ?? null, tds_amount: payload.tds_amount ?? null,
+    net_payable: computeNet(total, payload.gst_amount, payload.tds_amount),
     total_amount: total, amount_words: rupeesWords(total),
   }).eq("id", id);
   if (error) return { ok: false, error: error.message };
@@ -156,6 +168,37 @@ export async function returnVoucher(id: string, remark: string): Promise<ActionR
   const { error } = await db().from("vouchers").update({
     status: "raised", return_remark: remark || "Returned for correction",
     certified_by: null, certified_at: null, passed_by: null, passed_at: null,
+  }).eq("id", id);
+  if (error) return { ok: false, error: error.message };
+  revalidateFinance();
+  return { ok: true };
+}
+
+// ---------- BANK PAYMENT (after a voucher is passed/disbursed) ----------
+export async function markVoucherPaid(id: string, ref: string | null, paidDate: string | null): Promise<ActionResult> {
+  const s = await requireSession();
+  const v = await loadVoucher(id);
+  if (!v) return { ok: false, error: "Voucher not found." };
+  if (await outOfScope(s, v)) return { ok: false, error: "Out of scope." };
+  if (v.status !== "passed") return { ok: false, error: "Only a passed voucher can be marked paid." };
+  if (!(s.role === "super_admin" || s.role === "admin" || s.role === "dfo")) return { ok: false, error: "Only the DFO can mark a voucher paid." };
+  const paidAt = paidDate ? new Date(paidDate).toISOString() : new Date().toISOString();
+  const { error } = await db().from("vouchers").update({
+    bank_paid: true, bank_ref: ref?.trim() || null, bank_paid_at: paidAt, bank_paid_by: s.sub,
+  }).eq("id", id);
+  if (error) return { ok: false, error: error.message };
+  revalidateFinance();
+  return { ok: true };
+}
+
+export async function unmarkVoucherPaid(id: string): Promise<ActionResult> {
+  const s = await requireSession();
+  const v = await loadVoucher(id);
+  if (!v) return { ok: false, error: "Voucher not found." };
+  if (await outOfScope(s, v)) return { ok: false, error: "Out of scope." };
+  if (!(s.role === "super_admin" || s.role === "admin" || s.role === "dfo")) return { ok: false, error: "Only the DFO can change bank-payment status." };
+  const { error } = await db().from("vouchers").update({
+    bank_paid: false, bank_ref: null, bank_paid_at: null, bank_paid_by: null,
   }).eq("id", id);
   if (error) return { ok: false, error: error.message };
   revalidateFinance();

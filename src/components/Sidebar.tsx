@@ -23,6 +23,7 @@ const FINANCE = [
   { href: "/finance/vouchers", label: "Vouchers (IX-59)", icon: "🧾" },
   { href: "/finance/vendors", label: "Vendors / Payees", icon: "🏷️" },
   { href: "/finance/sanctions", label: "Sanction Letters", icon: "📜" },
+  { href: "/finance/reports", label: "Reports", icon: "📈" },
 ];
 const OPERATION = [
   { href: "/operation/dashboard", label: "Ops Dashboard", icon: "📈" },

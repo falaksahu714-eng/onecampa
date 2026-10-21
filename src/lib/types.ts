@@ -58,11 +58,14 @@ export interface Voucher {
   work_from: string | null; work_to: string | null;
   particulars: VoucherParticular[];
   labour_mandays: number | null; labour_rate: number | null; labour_amount: number | null;
+  gst_rate: number | null; gst_amount: number | null;
+  tds_rate: number | null; tds_amount: number | null; net_payable: number | null;
   total_amount: number; amount_words: string | null;
   status: VoucherStatus;
   raised_by: string | null; raised_at: string | null;
   certified_by: string | null; certified_at: string | null;
   passed_by: string | null; passed_at: string | null;
+  bank_paid: boolean; bank_paid_at: string | null; bank_ref: string | null; bank_paid_by: string | null;
   return_remark: string | null;
   created_at: string;
 }

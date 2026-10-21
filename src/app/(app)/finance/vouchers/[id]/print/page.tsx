@@ -47,12 +47,16 @@ export default async function VoucherPrintPage({ params }: { params: Promise<{ i
           <div className="text-lg font-bold">Form IX-59 · मजदूरी भुगतान पत्रक (Voucher)</div>
           <div className="text-sm">{forestDivisionLabel(division)} · {rng?.name ?? ""}</div>
         </div>
+
+        <div className="mt-3 rounded border border-black/40 px-3 py-2 text-center">
+          <span className="text-[11px] uppercase tracking-wide text-black/60">Paid to</span>
+          <div className="text-base font-bold">{v.payee_name}{v.payee_contact ? ` (${v.payee_contact})` : ""}</div>
+        </div>
         <hr className="my-3 border-black/40" />
 
         <div className="flex justify-between">
           <div>
             <div><b>Voucher No:</b> {v.challan_no}</div>
-            <div><b>Paid to:</b> {v.payee_name}{v.payee_contact ? ` (${v.payee_contact})` : ""}</div>
             <div><b>Head of Service:</b> {v.head_of_service ?? "—"}</div>
             <div><b>Work period:</b> {v.work_from ?? "—"} to {v.work_to ?? "—"}</div>
             {v.project_name && <div><b>Project:</b> {v.project_name}</div>}
@@ -67,7 +71,7 @@ export default async function VoucherPrintPage({ params }: { params: Promise<{ i
         <table className="mt-3 w-full border-collapse text-[12px]">
           <thead>
             <tr>
-              {["S.No", "Description · S.O.R.", "SOR No", "Qty", "Unit", "Rate ₹", "Amount ₹"].map((h) => (
+              {["S.No", "Description", "Qty", "Unit", "Rate ₹", "Amount ₹"].map((h) => (
                 <th key={h} className="border border-black/50 px-2 py-1 text-left">{h}</th>
               ))}
             </tr>
@@ -77,7 +81,6 @@ export default async function VoucherPrintPage({ params }: { params: Promise<{ i
               <tr key={i}>
                 <td className="border border-black/50 px-2 py-1">{i + 1}</td>
                 <td className="border border-black/50 px-2 py-1">{p.desc}</td>
-                <td className="border border-black/50 px-2 py-1">{p.sor ?? ""}</td>
                 <td className="border border-black/50 px-2 py-1 text-right">{p.qty ?? ""}</td>
                 <td className="border border-black/50 px-2 py-1">{p.unit ?? ""}</td>
                 <td className="border border-black/50 px-2 py-1 text-right">{p.rate ?? ""}</td>
@@ -87,18 +90,27 @@ export default async function VoucherPrintPage({ params }: { params: Promise<{ i
             {(v.labour_amount ?? 0) > 0 && (
               <tr>
                 <td className="border border-black/50 px-2 py-1"></td>
-                <td className="border border-black/50 px-2 py-1" colSpan={5}>
+                <td className="border border-black/50 px-2 py-1" colSpan={4}>
                   Labour (श्रमिक) = {v.labour_mandays} मा.दि. @ ₹{v.labour_rate}
                 </td>
                 <td className="border border-black/50 px-2 py-1 text-right">{fmt(v.labour_amount)}</td>
               </tr>
             )}
             <tr className="font-bold">
-              <td className="border border-black/50 px-2 py-1 text-right" colSpan={6}>Total</td>
+              <td className="border border-black/50 px-2 py-1 text-right" colSpan={5}>Total</td>
               <td className="border border-black/50 px-2 py-1 text-right">{fmt(v.total_amount)}</td>
             </tr>
           </tbody>
         </table>
+
+        {((v.gst_amount ?? 0) > 0 || (v.tds_amount ?? 0) > 0) && (
+          <div className="mt-2 ml-auto w-64 text-[12px]">
+            <div className="flex justify-between"><span>Gross total</span><span>{fmt(v.total_amount)}</span></div>
+            {(v.gst_amount ?? 0) > 0 && <div className="flex justify-between"><span>Less GST{v.gst_rate ? ` @ ${v.gst_rate}%` : ""}</span><span>− {fmt(v.gst_amount)}</span></div>}
+            {(v.tds_amount ?? 0) > 0 && <div className="flex justify-between"><span>Less TDS{v.tds_rate ? ` @ ${v.tds_rate}%` : ""}</span><span>− {fmt(v.tds_amount)}</span></div>}
+            <div className="mt-0.5 flex justify-between border-t border-black/40 pt-0.5 font-bold"><span>Net payable</span><span>{fmt(v.net_payable ?? v.total_amount)}</span></div>
+          </div>
+        )}
 
         <div className="mt-2 text-[12px]"><b>Amount in words:</b> {v.amount_words}</div>
 
@@ -116,6 +128,12 @@ export default async function VoucherPrintPage({ params }: { params: Promise<{ i
             </div>
           ))}
         </div>
+
+        {v.bank_paid && (
+          <div className="mt-3 rounded border border-emerald-500 bg-emerald-50 px-3 py-1.5 text-center text-[11px] text-emerald-800">
+            💳 <b>Paid in bank</b>{v.bank_ref ? ` · UTR/Ref: ${v.bank_ref}` : ""}{v.bank_paid_at ? ` · ${new Date(v.bank_paid_at).toLocaleDateString("en-IN")}` : ""}
+          </div>
+        )}
 
         <div className="mt-4 text-center text-[10px] text-black/50">
           Status: {v.status.toUpperCase()} · Verify live at {siteUrl}/status/{v.id}

@@ -20,7 +20,7 @@ export default async function VouchersPage({ searchParams }: { searchParams: Pro
 
   const [{ data: subprojects }, { data: works }, { data: ranges }, { data: spBud }, { data: pBud }] = await Promise.all([
     pickIds.length ? supabase.from("subprojects").select("id,project_id,name").in("project_id", pickIds) : Promise.resolve({ data: [] as any[] }),
-    pickIds.length ? supabase.from("works").select("id,subproject_id,name,amount").in("project_id", pickIds) : Promise.resolve({ data: [] as any[] }),
+    pickIds.length ? supabase.from("works").select("id,subproject_id,name,amount,category").in("project_id", pickIds) : Promise.resolve({ data: [] as any[] }),
     supabase.from("ranges").select("id,name").eq("division_id", divisionId).order("name"),
     pickIds.length ? supabase.from("v_subproject_budget").select("subproject_id,sanctioned,disbursed").in("project_id", pickIds) : Promise.resolve({ data: [] as any[] }),
     pickIds.length ? supabase.from("v_project_budget").select("project_id,sanctioned,disbursed").in("project_id", pickIds) : Promise.resolve({ data: [] as any[] }),
@@ -37,10 +37,12 @@ export default async function VouchersPage({ searchParams }: { searchParams: Pro
   }
 
   const worksBySub = new Map<string, any[]>();
+  const workCategory = new Map<string, string>();
   for (const w of works ?? []) {
     const a = worksBySub.get(w.subproject_id) ?? [];
-    a.push({ id: w.id, name: w.name, amount: Number(w.amount || 0), disbursed: workDisbursed.get(w.id) ?? 0 });
+    a.push({ id: w.id, name: w.name, amount: Number(w.amount || 0), disbursed: workDisbursed.get(w.id) ?? 0, category: w.category ?? null });
     worksBySub.set(w.subproject_id, a);
+    if (w.category) workCategory.set(w.id, w.category);
   }
   const subsByProj = new Map<string, any[]>();
   for (const sp2 of subprojects ?? []) {
@@ -76,7 +78,7 @@ export default async function VouchersPage({ searchParams }: { searchParams: Pro
   const role = session?.role ?? "range_maker";
   return (
     <VouchersClient
-      vouchers={(vouchers ?? []) as any[]}
+      vouchers={((vouchers ?? []) as any[]).map((v) => ({ ...v, work_category: v.work_id ? workCategory.get(v.work_id) ?? null : null }))}
       picker={picker}
       ranges={(ranges ?? []) as { id: string; name: string }[]}
       vendors={vendors}
