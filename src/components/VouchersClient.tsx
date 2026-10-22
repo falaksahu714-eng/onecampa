@@ -17,7 +17,7 @@ interface RangeOpt { id: string; name: string; }
 interface Prefill { project_id: string; subproject_id: string | null; work_id: string | null; }
 interface Voucher {
   id: string; challan_no: string; status: string; payee_name: string; total_amount: number;
-  project_name: string | null; head_of_service: string | null; range_id: string;
+  project_name: string | null; range_id: string;
   project_id: string | null; subproject_id: string | null; work_id: string | null;
   payee_contact: string | null; work_from: string | null; work_to: string | null;
   particulars: VoucherParticular[]; labour_mandays: number | null; labour_rate: number | null; labour_amount: number | null;
@@ -81,7 +81,7 @@ export function VouchersClient({
     else if (amtOp === "between") out = out.filter((v) => (isNaN(a) || v.total_amount >= a) && (isNaN(b) || v.total_amount <= b));
     if (q.trim()) {
       const s = q.toLowerCase();
-      out = out.filter((v) => `${v.payee_name ?? ""} ${v.challan_no ?? ""} ${v.project_name ?? ""} ${v.head_of_service ?? ""}`.toLowerCase().includes(s));
+      out = out.filter((v) => `${v.payee_name ?? ""} ${v.challan_no ?? ""} ${v.project_name ?? ""}`.toLowerCase().includes(s));
     }
     return out;
   }, [vouchers, filter, month, rangeF, typeF, dateFrom, dateTo, amtOp, amtA, amtB, q]);
@@ -215,7 +215,7 @@ export function VouchersClient({
                     )}
                   </div>
                   <div className="text-xs text-black/50">
-                    {v.payee_name}{v.head_of_service ? ` · ${v.head_of_service}` : ""}
+                    {v.payee_name}
                     {v.return_remark ? <span className="text-red-600"> · returned: {v.return_remark}</span> : ""}
                   </div>
                 </div>
@@ -309,7 +309,6 @@ function Builder({
     } finally { setSavingVendor(false); }
   }
 
-  const [head, setHead] = useState(initial?.head_of_service ?? "");
   const [from, setFrom] = useState(initial?.work_from ?? todayISO());
   const [to, setTo] = useState(initial?.work_to ?? todayISO());
   const [rangeSel, setRangeSel] = useState("");
@@ -368,7 +367,7 @@ function Builder({
     const particulars = rows.filter((r) => r.desc || r.amount).map((r, i) => ({ ...r, sno: i + 1, amount: Number(r.amount) || 0 }));
     const payload = {
       project_id: projectId || null, subproject_id: subId || null, work_id: workId || null,
-      project_name: proj?.name ?? null, head_of_service: head || null,
+      project_name: proj?.name ?? null,
       payee_name: payee, payee_contact: contact || null, work_from: from || null, work_to: to || null,
       particulars, labour_mandays: parseFloat(mandays) || null, labour_rate: parseFloat(wage) || null,
       labour_amount: labourAmount || null,
@@ -417,8 +416,7 @@ function Builder({
             </Select>
           </Field>
         )}
-        <div className="grid grid-cols-3 gap-3">
-          <Field label="Head of Service"><Input value={head} onChange={(e) => setHead(e.target.value)} /></Field>
+        <div className="grid grid-cols-2 gap-3">
           <Field label="Work from"><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
           <Field label="to"><Input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
         </div>

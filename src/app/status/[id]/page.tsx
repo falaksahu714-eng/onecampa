@@ -16,7 +16,7 @@ export default async function StatusPage({ params }: { params: Promise<{ id: str
   try {
     const { data: row } = await supabase
       .from("vouchers")
-      .select("challan_no,payee_name,head_of_service,range_id,total_amount,amount_words,status,return_remark,particulars,raised_at,certified_at,passed_at")
+      .select("challan_no,payee_name,range_id,total_amount,amount_words,status,return_remark,particulars,raised_at,certified_at,passed_at")
       .eq("id", id)
       .maybeSingle();
     if (row) {
@@ -70,7 +70,6 @@ export default async function StatusPage({ params }: { params: Promise<{ id: str
 
           <dl className="mb-4 space-y-1 text-sm">
             <div className="flex justify-between"><dt className="text-black/50">Payee</dt><dd className="font-semibold">{v.payee_name}</dd></div>
-            {v.head_of_service && <div className="flex justify-between"><dt className="text-black/50">Head</dt><dd className="text-right">{v.head_of_service}</dd></div>}
           </dl>
 
           <ol className="relative border-l-2 border-forest/20 pl-5">

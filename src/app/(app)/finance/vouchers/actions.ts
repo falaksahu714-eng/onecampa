@@ -39,7 +39,7 @@ async function outOfScope(s: Session, v: { division_id: string }): Promise<boole
 
 export interface VoucherPayload {
   project_id?: string | null; subproject_id?: string | null; work_id?: string | null; project_name?: string | null;
-  head_of_service?: string | null; payee_name: string; payee_contact?: string | null;
+  payee_name: string; payee_contact?: string | null;
   work_from?: string | null; work_to?: string | null;
   particulars: VoucherParticular[]; labour_mandays?: number | null; labour_rate?: number | null; labour_amount?: number | null;
   gst_rate?: number | null; gst_amount?: number | null; tds_rate?: number | null; tds_amount?: number | null;
@@ -77,7 +77,7 @@ export async function raiseVoucher(payload: VoucherPayload): Promise<ActionResul
   const base = {
     division_id: activeDiv, range_id,
     project_id: payload.project_id || null, subproject_id: payload.subproject_id || null, work_id: payload.work_id || null,
-    project_name: payload.project_name || null, head_of_service: payload.head_of_service || null,
+    project_name: payload.project_name || null,
     payee_name: payload.payee_name.trim(), payee_contact: payload.payee_contact || null,
     work_from: payload.work_from || null, work_to: payload.work_to || null,
     particulars: payload.particulars || [],
@@ -109,7 +109,7 @@ export async function editVoucher(id: string, payload: VoucherPayload): Promise<
   const total = computeTotal(payload.particulars || [], payload.labour_amount || 0);
   const { error } = await db().from("vouchers").update({
     project_id: payload.project_id || null, subproject_id: payload.subproject_id || null, work_id: payload.work_id || null,
-    project_name: payload.project_name || null, head_of_service: payload.head_of_service || null,
+    project_name: payload.project_name || null,
     payee_name: payload.payee_name.trim(), payee_contact: payload.payee_contact || null,
     work_from: payload.work_from || null, work_to: payload.work_to || null,
     particulars: payload.particulars || [], labour_mandays: payload.labour_mandays ?? null,

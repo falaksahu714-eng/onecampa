@@ -57,7 +57,6 @@ export default async function VoucherPrintPage({ params }: { params: Promise<{ i
         <div className="flex justify-between">
           <div>
             <div><b>Voucher No:</b> {v.challan_no}</div>
-            <div><b>Head of Service:</b> {v.head_of_service ?? "—"}</div>
             <div><b>Work period:</b> {v.work_from ?? "—"} to {v.work_to ?? "—"}</div>
             {v.project_name && <div><b>Project:</b> {v.project_name}</div>}
           </div>

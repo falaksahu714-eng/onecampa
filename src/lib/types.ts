@@ -53,7 +53,7 @@ export interface Voucher {
   id: string; challan_no: string;
   division_id: string; range_id: string;
   project_id: string | null; subproject_id: string | null; work_id: string | null;
-  project_name: string | null; head_of_service: string | null;
+  project_name: string | null;
   payee_name: string; payee_contact: string | null;
   work_from: string | null; work_to: string | null;
   particulars: VoucherParticular[];
