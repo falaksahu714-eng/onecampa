@@ -5,6 +5,12 @@ export const dynamic = "force-dynamic";
 
 const REPORTS = [
   {
+    href: "/finance/reports/form7",
+    icon: "📋",
+    title: "APO Form-VII",
+    desc: "New Form-VII — full Tables 1–15 monthly progress: sanctioned Physical/Financial + expenditure per work, auto subtotals/grand total. Bulk-fill by uploading the Form-VII Excel.",
+  },
+  {
     href: "/finance/reports/apo",
     icon: "📑",
     title: "APO (ABSTRACT)",
