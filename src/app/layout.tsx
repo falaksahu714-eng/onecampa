@@ -14,7 +14,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "CAMPA One",
-  description: "CAMPA / IX-59 voucher & sanction system for Chhattisgarh Forest Divisions",
+  description: "CAMPA / IX-59 voucher & reporting system for Chhattisgarh Forest Divisions",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
