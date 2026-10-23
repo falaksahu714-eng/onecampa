@@ -95,6 +95,33 @@ export default function UploadPage() {
       </header>
 
       <Card className="p-5">
+        {/* choose up-front whether this import is a fresh project or a revision of an existing one */}
+        <div className="mb-4 rounded-xl border border-black/10 bg-black/[0.02] p-3">
+          <div className="mb-2 text-xs font-semibold text-black/60">Is this a new project or a revision?</div>
+          <div className="flex flex-wrap gap-4 text-sm">
+            <label className="flex cursor-pointer items-center gap-2">
+              <input type="radio" name="importType" checked={importType === "fresh"} onChange={() => setImportType("fresh")} />
+              <span className="font-semibold text-forest-dark">Fresh project</span>
+              <span className="text-xs text-black/45">— new, independent import</span>
+            </label>
+            <label className="flex cursor-pointer items-center gap-2">
+              <input type="radio" name="importType" checked={importType === "revised"} onChange={() => setImportType("revised")} />
+              <span className="font-semibold text-forest-dark">Revised</span>
+              <span className="text-xs text-black/45">— supersedes an existing project</span>
+            </label>
+          </div>
+          {importType === "revised" && (
+            <div className="mt-2">
+              <div className="mb-1 text-xs font-semibold text-black/60">Which project does this revise? (it will be archived)</div>
+              <Select value={supersedesId} onChange={(e) => setSupersedesId(e.target.value)}>
+                <option value="">— select the project being revised —</option>
+                {projectOpts.map((p) => <option key={p.id} value={p.id}>{p.name}{p.year ? ` · ${p.year}` : ""}</option>)}
+              </Select>
+              {projectOpts.length === 0 && <div className="mt-1 text-xs text-black/40">Loading projects…</div>}
+            </div>
+          )}
+        </div>
+
         <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-forest/30 bg-forest-tint/40 p-8 text-center">
           <span className="text-3xl">📄</span>
           <span className="mt-2 text-sm font-semibold text-forest-dark">{file ? file.name : "Choose a PDF to extract"}</span>
@@ -128,28 +155,10 @@ export default function UploadPage() {
             </div>
           </div>
 
-          <div className="mb-4 rounded-xl border border-black/10 bg-black/[0.02] p-3">
-            <div className="mb-2 flex flex-wrap gap-4 text-sm">
-              <label className="flex cursor-pointer items-center gap-2">
-                <input type="radio" name="importType" checked={importType === "fresh"} onChange={() => setImportType("fresh")} />
-                <span className="font-semibold text-forest-dark">Fresh project</span>
-                <span className="text-xs text-black/45">— new, independent import</span>
-              </label>
-              <label className="flex cursor-pointer items-center gap-2">
-                <input type="radio" name="importType" checked={importType === "revised"} onChange={() => setImportType("revised")} />
-                <span className="font-semibold text-forest-dark">Revised</span>
-                <span className="text-xs text-black/45">— supersedes an existing project</span>
-              </label>
-            </div>
-            {importType === "revised" && (
-              <div>
-                <div className="mb-1 text-xs font-semibold text-black/60">Which project does this revise? (it will be archived)</div>
-                <Select value={supersedesId} onChange={(e) => setSupersedesId(e.target.value)}>
-                  <option value="">— select the project being revised —</option>
-                  {projectOpts.map((p) => <option key={p.id} value={p.id}>{p.name}{p.year ? ` · ${p.year}` : ""}</option>)}
-                </Select>
-              </div>
-            )}
+          {/* the fresh/revised choice is made up-front (top card); echo it here for context */}
+          <div className="mb-4 rounded-xl border border-black/10 bg-black/[0.02] px-3 py-2 text-xs text-black/55">
+            Importing as <b className="text-forest-dark">{importType === "revised" ? "a revision" : "a fresh project"}</b>
+            {importType === "revised" && (supersedesId ? <> · superseding <b>{projectOpts.find((p) => p.id === supersedesId)?.name ?? "selected project"}</b></> : <> · <span className="text-amber-700">choose the project being revised above ↑</span></>)}
           </div>
           <div className="space-y-3">
             {result.projects.map((p, i) => (
