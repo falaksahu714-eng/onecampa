@@ -8,6 +8,7 @@ import { fmt, fmtL, rupeesWords, todayISO } from "@/lib/utils";
 import type { Role, VoucherParticular, WorkCategory } from "@/lib/types";
 import { raiseVoucher, editVoucher, certifyVoucher, passVoucher, returnVoucher, cancelVoucher, markVoucherPaid, unmarkVoucherPaid } from "@/app/(app)/finance/vouchers/actions";
 import { createVendorInline } from "@/app/(app)/finance/vendors/actions";
+import { VoucherAttachments } from "@/components/VoucherAttachments";
 
 export interface PickerWork { id: string; name: string; amount: number; disbursed: number; category?: WorkCategory | null; }
 export interface PickerSub { id: string; name: string; sanctioned: number; disbursed: number; works: PickerWork[]; }
@@ -24,6 +25,7 @@ interface Voucher {
   particulars: VoucherParticular[]; labour_mandays: number | null; labour_rate: number | null; labour_amount: number | null;
   gst_rate: number | null; gst_amount: number | null; tds_rate: number | null; tds_amount: number | null; net_payable: number | null;
   bank_paid?: boolean | null; bank_ref?: string | null; bank_paid_at?: string | null;
+  attachments?: { path: string }[] | null;
   work_category?: WorkCategory | null;
   return_remark: string | null; created_at: string; passed_at?: string | null;
 }
@@ -48,6 +50,8 @@ export function VouchersClient({
   const router = useRouter();
   const toast = useToast();
   const isAdmin = role === "admin" || role === "super_admin";
+  const canAttach = role !== "ceo_campa" && role !== "ccf";
+  const [attachFor, setAttachFor] = useState<Voucher | null>(null);
   const [returnFor, setReturnFor] = useState<Voucher | null>(null);
   const [returnRemark, setReturnRemark] = useState("");
   const [cancelFor, setCancelFor] = useState<Voucher | null>(null);
@@ -278,6 +282,7 @@ export function VouchersClient({
                 <div className="flex flex-wrap gap-1">
                   <a href={`/finance/vouchers/${v.id}/print`} target="_blank" rel="noreferrer"><Button size="sm" variant="outline">🖨 Print</Button></a>
                   <a href={`/clarifications?${v.project_id ? `project=${v.project_id}&` : ""}subject=${encodeURIComponent(`Voucher ${v.challan_no}: `)}`} title="Raise a clarification about this voucher"><Button size="sm" variant="ghost">💬 Clarify</Button></a>
+                  {canAttach && <Button size="sm" variant="ghost" onClick={() => setAttachFor(v)}>📎 Files{v.attachments?.length ? ` (${v.attachments.length})` : ""}</Button>}
                   {canEdit && <Button size="sm" variant="ghost" onClick={() => openEdit(v)}>✎ Edit</Button>}
                   {canCertify && <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => certifyVoucher(v.id), "Voucher certified", { id: v.id, patch: { status: "certified" } })}>✅ Certify</Button>}
                   {canPass && <Button size="sm" disabled={busy} onClick={() => run(() => passVoucher(v.id), "Voucher passed & disbursed", { id: v.id, patch: { status: "passed" } })}>💵 Pass</Button>}
@@ -315,6 +320,10 @@ export function VouchersClient({
           </div>
         </div>
       </Modal>
+
+      {attachFor && (
+        <VoucherAttachments voucherId={attachFor.id} challan={attachFor.challan_no} canEdit={canAttach} onClose={() => { setAttachFor(null); router.refresh(); }} />
+      )}
 
       <Modal open={!!cancelFor} onClose={() => setCancelFor(null)} title={`Cancel ${cancelFor?.challan_no ?? "voucher"}`}>
         <div className="space-y-3">

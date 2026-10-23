@@ -56,6 +56,17 @@ export default async function VoucherPrintPage({ params }: { params: Promise<{ i
   const particulars: VoucherParticular[] = Array.isArray(v.particulars) ? v.particulars : [];
   const cancelled = v.status === "cancelled";
 
+  // supporting documents (bills etc.) → signed URLs, printed on page 2+
+  const atts: { path: string; name: string; type: string }[] = Array.isArray(v.attachments) ? v.attachments : [];
+  let signed: { name: string; type: string; url: string }[] = [];
+  if (atts.length) {
+    const { data } = await supabase.storage.from("voucher-attachments").createSignedUrls(atts.map((a) => a.path), 60 * 60 * 24 * 7);
+    const byPath = new Map((data ?? []).map((d: any) => [d.path, d.signedUrl]));
+    signed = atts.map((a) => ({ name: a.name, type: a.type, url: byPath.get(a.path) ?? "" })).filter((a) => a.url);
+  }
+  const imgs = signed.filter((a) => a.type.startsWith("image/"));
+  const pdfs = signed.filter((a) => a.type === "application/pdf");
+
   return (
     <main className="min-h-screen bg-gray-100 p-6">
       <PrintButton />
@@ -185,6 +196,29 @@ export default async function VoucherPrintPage({ params }: { params: Promise<{ i
           Status: {v.status.toUpperCase()} · Verify live at {siteUrl}/status/{v.id}
         </div>
       </div>
+
+      {(imgs.length > 0 || pdfs.length > 0) && (
+        <div className="print-sheet mx-auto mt-6 max-w-[800px] bg-white p-10 text-black shadow" style={{ fontFamily: "serif", breakBefore: "page" }}>
+          <div className="mb-3 text-center text-sm font-bold">Supporting documents · Voucher {v.challan_no}</div>
+          <div className="space-y-6">
+            {imgs.map((a, i) => (
+              <figure key={i}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={a.url} alt={a.name} className="mx-auto max-h-[900px] w-auto max-w-full border border-black/20" />
+                <figcaption className="mt-1 text-center text-[10px] text-black/50">{a.name}</figcaption>
+              </figure>
+            ))}
+          </div>
+          {pdfs.length > 0 && (
+            <div className="mt-6 text-[11px]">
+              <div className="font-bold">PDF attachments:</div>
+              <ul className="ml-4 list-disc">
+                {pdfs.map((a, i) => <li key={i}><a href={a.url} target="_blank" rel="noreferrer" className="underline">{a.name}</a></li>)}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
     </main>
   );
 }
