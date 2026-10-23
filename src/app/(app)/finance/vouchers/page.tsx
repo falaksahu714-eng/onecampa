@@ -17,23 +17,29 @@ export default async function VouchersPage({ searchParams }: { searchParams: Pro
   if (rids) projQ = projQ.in("range_id", rids);
   const [{ data: vouchers }, { data: projects }] = await Promise.all([vouchQ, projQ]);
   const pickIds = (projects ?? []).map((p: any) => p.id);
+  const voucherIds = (vouchers ?? []).map((v: any) => v.id);
 
-  const [{ data: subprojects }, { data: works }, { data: ranges }, { data: spBud }, { data: pBud }] = await Promise.all([
+  const [{ data: subprojects }, { data: works }, { data: ranges }, { data: spBud }, { data: pBud }, { data: allocs }] = await Promise.all([
     pickIds.length ? supabase.from("subprojects").select("id,project_id,name").in("project_id", pickIds) : Promise.resolve({ data: [] as any[] }),
     pickIds.length ? supabase.from("works").select("id,subproject_id,name,amount,category").in("project_id", pickIds) : Promise.resolve({ data: [] as any[] }),
     supabase.from("ranges").select("id,name").eq("division_id", divisionId).order("name"),
     pickIds.length ? supabase.from("v_subproject_budget").select("subproject_id,sanctioned,disbursed").in("project_id", pickIds) : Promise.resolve({ data: [] as any[] }),
     pickIds.length ? supabase.from("v_project_budget").select("project_id,sanctioned,disbursed").in("project_id", pickIds) : Promise.resolve({ data: [] as any[] }),
+    voucherIds.length ? supabase.from("voucher_allocations").select("voucher_id,project_id,subproject_id,work_id,amount").in("voucher_id", voucherIds) : Promise.resolve({ data: [] as any[] }),
   ]);
 
   // budget context so the voucher builder can warn when a total exceeds what's left
   const spB = new Map((spBud ?? []).map((b: any) => [b.subproject_id, b]));
   const pB = new Map((pBud ?? []).map((b: any) => [b.project_id, b]));
-  // per-work disbursed = sum of non-returned vouchers already booked against that work
+  // per-work disbursed = sum of allocations on active vouchers booked against that work
+  const statusOf = new Map((vouchers ?? []).map((v: any) => [v.id, v.status]));
+  const allocByVoucher = new Map<string, any[]>();
   const workDisbursed = new Map<string, number>();
-  for (const v of vouchers ?? []) {
-    if (!v.work_id || v.status === "returned" || v.status === "cancelled") continue;
-    workDisbursed.set(v.work_id, (workDisbursed.get(v.work_id) ?? 0) + Number(v.total_amount || 0));
+  for (const a of allocs ?? []) {
+    (allocByVoucher.get(a.voucher_id) ?? allocByVoucher.set(a.voucher_id, []).get(a.voucher_id)!).push(a);
+    const st = statusOf.get(a.voucher_id);
+    if (!a.work_id || st === "returned" || st === "cancelled") continue;
+    workDisbursed.set(a.work_id, (workDisbursed.get(a.work_id) ?? 0) + Number(a.amount || 0));
   }
 
   const worksBySub = new Map<string, any[]>();
@@ -78,7 +84,7 @@ export default async function VouchersPage({ searchParams }: { searchParams: Pro
   const role = session?.role ?? "range_maker";
   return (
     <VouchersClient
-      vouchers={((vouchers ?? []) as any[]).map((v) => ({ ...v, work_category: v.work_id ? workCategory.get(v.work_id) ?? null : null }))}
+      vouchers={((vouchers ?? []) as any[]).map((v) => ({ ...v, work_category: v.work_id ? workCategory.get(v.work_id) ?? null : null, allocations: allocByVoucher.get(v.id) ?? [] }))}
       picker={picker}
       ranges={(ranges ?? []) as { id: string; name: string }[]}
       vendors={vendors}

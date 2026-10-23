@@ -74,6 +74,51 @@ const RESPONSE_SCHEMA = {
   required: ["projects"],
 };
 
+// ---------- voucher (IX-59 / vendor bill) extraction from an image or PDF ----------
+export interface ExtractedVoucherParticular { desc: string; qty?: number; unit?: string; rate?: number; amount?: number; }
+export interface ExtractedVoucher {
+  payee_name?: string; head_of_service?: string; narrative?: string;
+  particulars?: ExtractedVoucherParticular[];
+  gst_rate?: number; tds_rate?: number; work_from?: string; work_to?: string;
+}
+
+const VOUCHER_PROMPT = `You are reading a hand-written or printed Indian Forest Department IX-59 payment voucher (मजदूरी/सामग्री भुगतान पत्रक) OR a vendor bill / GST invoice. Extract its content.
+Return ONLY valid JSON (no markdown) of this shape:
+{"payee_name":"who is being paid — vendor/firm or labourer name","head_of_service":"the scheme / मद / Head of Service line if present (keep as written)","narrative":"the full particulars preamble paragraph as written (keep Hindi text verbatim)","particulars":[{"desc":"line-item description","qty":0,"unit":"","rate":0,"amount":0}],"gst_rate":0,"tds_rate":0,"work_from":"YYYY-MM-DD","work_to":"YYYY-MM-DD"}
+RULES: amounts are absolute rupees (expand लाख). If the bill shows CGST% + SGST% separately, gst_rate = their SUM (e.g. 9+9 = 18). tds_rate = the TDS % if shown (e.g. 2), else 0. Include EVERY line item. Keep Hindi text as written. Use "" or 0 for anything absent. Dates in ISO (YYYY-MM-DD) when readable, else "".`;
+
+/** Extract one voucher's content from an image (jpeg/png/webp) or PDF. */
+export async function extractVoucherFromMedia(base64: string, mime: string): Promise<ExtractedVoucher> {
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) throw new Error("Extraction is not configured (GEMINI_API_KEY missing).");
+  const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+  const body = {
+    contents: [{ parts: [{ text: VOUCHER_PROMPT }, { inline_data: { mime_type: mime, data: base64 } }] }],
+    generationConfig: { responseMimeType: "application/json", temperature: 0.1, maxOutputTokens: 16384, thinkingConfig: { thinkingBudget: 0 } },
+  };
+  let lastErr = "";
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    const res = await callGemini(model, key, body);
+    if (res.ok) {
+      const data = await res.json();
+      const text = data?.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+      if (!text) { lastErr = "empty response"; await new Promise((r) => setTimeout(r, 1200 * attempt)); continue; }
+      let parsed: ExtractedVoucher | null = null;
+      try { parsed = JSON.parse(text); }
+      catch { const m = text.match(/\{[\s\S]*\}/); try { if (m) parsed = JSON.parse(m[0]); } catch { /* ignore */ } }
+      if (!parsed) { lastErr = "unparseable JSON"; await new Promise((r) => setTimeout(r, 1200 * attempt)); continue; }
+      return parsed;
+    }
+    const bt = await res.text().catch(() => "");
+    lastErr = `HTTP ${res.status}: ${bt.slice(0, 200)}`;
+    if (res.status === 401 || res.status === 403) throw new Error("Gemini credential invalid/blocked.");
+    if (res.status === 429) throw new Error("Gemini quota exceeded (429) — retry later.");
+    if (!RETRIABLE.has(res.status)) throw new Error("Gemini error — " + lastErr);
+    await new Promise((r) => setTimeout(r, Math.min(16000, 1500 * 2 ** (attempt - 1))));
+  }
+  throw new Error("Gemini failed after retries — " + lastErr);
+}
+
 export interface ExtractedWork { name: string; category?: string; amount?: number; qty?: number; unit?: string; rate?: number; }
 export interface ExtractedSub { name: string; sanctioned?: number; works?: ExtractedWork[]; }
 export interface ExtractedProject { name: string; compartment?: string; range?: string; scheme?: string; kind?: string; year?: string; area_ha?: number; subprojects?: ExtractedSub[]; }

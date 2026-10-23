@@ -28,17 +28,18 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
       pids.length ? supabase.from("v_project_budget").select("*").in("project_id", pids) : Promise.resolve({ data: [] as any[] }),
       pids.length ? supabase.from("v_subproject_budget").select("*").in("project_id", pids) : Promise.resolve({ data: [] as any[] }),
       showAll ? supabase.from("ranges").select("id,name,division_id") : supabase.from("ranges").select("id,name").eq("division_id", divisionId),
-      pids.length ? supabase.from("vouchers").select("work_id,total_amount,status").in("project_id", pids).not("status", "in", "(returned,cancelled)") : Promise.resolve({ data: [] as any[] }),
+      pids.length ? supabase.from("voucher_allocations").select("work_id,amount,voucher:vouchers(status)").in("project_id", pids) : Promise.resolve({ data: [] as any[] }),
       canSwitchDivision ? supabase.from("divisions").select("id,name,code").order("name") : Promise.resolve({ data: [] as any[] }),
     ]);
 
   const rangeName = new Map((ranges ?? []).map((r: any) => [r.id, r.name]));
   const divName = new Map((divisions ?? []).map((d: any) => [d.id, d.name]));
-  // per-work disbursed (sum of non-returned vouchers booked to each work) → drives "available"
+  // per-work disbursed (sum of allocations on active vouchers booked to each work) → drives "available"
   const workDisbursed = new Map<string, number>();
-  for (const v of vouchers ?? []) {
-    if (!v.work_id) continue;
-    workDisbursed.set(v.work_id, (workDisbursed.get(v.work_id) ?? 0) + Number(v.total_amount || 0));
+  for (const a of vouchers ?? []) {
+    const st = (a as any).voucher?.status;
+    if (!a.work_id || st === "returned" || st === "cancelled") continue;
+    workDisbursed.set(a.work_id, (workDisbursed.get(a.work_id) ?? 0) + Number((a as any).amount || 0));
   }
   const pB = new Map((pBud ?? []).map((b: any) => [b.project_id, b]));
   const spB = new Map((spBud ?? []).map((b: any) => [b.subproject_id, b]));

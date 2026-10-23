@@ -45,7 +45,23 @@ export interface VoucherPayload {
   work_from?: string | null; work_to?: string | null;
   particulars: VoucherParticular[]; labour_mandays?: number | null; labour_rate?: number | null; labour_amount?: number | null;
   gst_rate?: number | null; gst_amount?: number | null; tds_rate?: number | null; tds_amount?: number | null;
+  total_amount?: number | null;
   range_id?: string | null;
+  allocations?: { project_id?: string | null; subproject_id?: string | null; work_id?: string | null; amount: number }[];
+}
+
+/** Rewrite a voucher's project allocations (a voucher may be split across projects).
+ *  Falls back to a single allocation from the legacy single link when none are given. */
+async function writeAllocations(voucherId: string, payload: VoucherPayload, total: number) {
+  const supabase = db();
+  await supabase.from("voucher_allocations").delete().eq("voucher_id", voucherId);
+  let rows = (payload.allocations ?? [])
+    .filter((a) => (a.project_id || a.subproject_id || a.work_id) && Number(a.amount) > 0)
+    .map((a) => ({ voucher_id: voucherId, project_id: a.project_id || null, subproject_id: a.subproject_id || null, work_id: a.work_id || null, amount: Number(a.amount) || 0 }));
+  if (!rows.length && (payload.project_id || payload.subproject_id || payload.work_id)) {
+    rows = [{ voucher_id: voucherId, project_id: payload.project_id || null, subproject_id: payload.subproject_id || null, work_id: payload.work_id || null, amount: total }];
+  }
+  if (rows.length) await supabase.from("voucher_allocations").insert(rows);
 }
 
 /** Net payable after GST/TDS deductions (both treated as deductions from the gross total). */
@@ -74,7 +90,7 @@ export async function raiseVoucher(payload: VoucherPayload): Promise<ActionResul
     .order("challan_no", { ascending: false }).limit(1);
   let n = last?.[0] ? parseInt(String(last[0].challan_no).slice(prefix.length), 10) || 0 : 0;
 
-  const total = computeTotal(payload.particulars || [], payload.labour_amount || 0);
+  const total = payload.total_amount ?? computeTotal(payload.particulars || [], payload.labour_amount || 0);
   const base = {
     division_id: activeDiv, range_id,
     project_id: payload.project_id || null, subproject_id: payload.subproject_id || null, work_id: payload.work_id || null,
@@ -95,6 +111,7 @@ export async function raiseVoucher(payload: VoucherPayload): Promise<ActionResul
     const challan_no = prefix + String(n).padStart(4, "0");
     const { data, error } = await supabase.from("vouchers").insert({ ...base, challan_no }).select("id").single();
     if (!error) {
+      await writeAllocations(data.id, payload, total);
       revalidateFinance();
       await logAudit({ divisionId: activeDiv, session: s, action: "voucher_raised", entityType: "voucher", entityId: data.id, entityName: challan_no, metadata: { total } });
       return { ok: true, data: data.id };
@@ -112,7 +129,7 @@ export async function editVoucher(id: string, payload: VoucherPayload): Promise<
   if (await outOfScope(s, v)) return { ok: false, error: "Out of scope." };
   if (v.status !== "raised") return { ok: false, error: "Only a raised voucher can be edited." };
   if (s.role === "range_maker" && v.range_id !== s.range_id) return { ok: false, error: "Not your range." };
-  const total = computeTotal(payload.particulars || [], payload.labour_amount || 0);
+  const total = payload.total_amount ?? computeTotal(payload.particulars || [], payload.labour_amount || 0);
   const { error } = await db().from("vouchers").update({
     project_id: payload.project_id || null, subproject_id: payload.subproject_id || null, work_id: payload.work_id || null,
     project_name: payload.project_name || null,
@@ -127,6 +144,7 @@ export async function editVoucher(id: string, payload: VoucherPayload): Promise<
     total_amount: total, amount_words: rupeesWords(total),
   }).eq("id", id);
   if (error) return { ok: false, error: error.message };
+  await writeAllocations(id, payload, total);
   revalidateFinance();
   return { ok: true };
 }

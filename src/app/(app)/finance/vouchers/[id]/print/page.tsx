@@ -54,6 +54,7 @@ export default async function VoucherPrintPage({ params }: { params: Promise<{ i
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "";
   const qr = await QRCode.toDataURL(`${siteUrl}/status/${v.id}`, { margin: 1, width: 160 });
   const particulars: VoucherParticular[] = Array.isArray(v.particulars) ? v.particulars : [];
+  const hasParticulars = particulars.length > 0;
   const cancelled = v.status === "cancelled";
 
   // supporting documents (bills etc.) → signed URLs, printed on page 2+
@@ -103,8 +104,6 @@ export default async function VoucherPrintPage({ params }: { params: Promise<{ i
         </div>
         <div className="mt-1"><b>Head of Service</b> — {v.head_of_service || <span className="inline-block min-w-[300px] border-b border-dotted border-black/50">&nbsp;</span>}</div>
 
-        {v.narrative && <div className="mt-3 whitespace-pre-wrap text-[12px] leading-relaxed">{v.narrative}</div>}
-
         {/* PARTICULARS | AMOUNT */}
         <table className="mt-3 w-full border-collapse text-[12px]">
           <thead>
@@ -114,23 +113,33 @@ export default async function VoucherPrintPage({ params }: { params: Promise<{ i
             </tr>
           </thead>
           <tbody>
-            {particulars.map((p, i) => (
-              <tr key={i}>
-                <td className="border border-black/60 px-2 py-1">
-                  {i + 1}. {p.desc}
-                  {(p.qty || p.rate) ? <span className="text-black/60"> {" "}({p.qty ?? "—"} {p.unit ?? ""} @ ₹{p.rate ?? "—"})</span> : null}
-                </td>
-                <td className="border border-black/60 px-2 py-1 text-right">{fmt(p.amount)}</td>
-              </tr>
-            ))}
-            {(v.labour_amount ?? 0) > 0 && (
+            {hasParticulars ? (
+              <>
+                {particulars.map((p, i) => (
+                  <tr key={i}>
+                    <td className="border border-black/60 px-2 py-1">
+                      {i + 1}. {p.desc}
+                      {(p.qty || p.rate) ? <span className="text-black/60"> {" "}({p.qty ?? "—"} {p.unit ?? ""} @ ₹{p.rate ?? "—"})</span> : null}
+                    </td>
+                    <td className="border border-black/60 px-2 py-1 text-right">{fmt(p.amount)}</td>
+                  </tr>
+                ))}
+                {(v.labour_amount ?? 0) > 0 && (
+                  <tr>
+                    <td className="border border-black/60 px-2 py-1">Labour (श्रमिक) = {v.labour_mandays} मा.दि. @ ₹{v.labour_rate}</td>
+                    <td className="border border-black/60 px-2 py-1 text-right">{fmt(v.labour_amount)}</td>
+                  </tr>
+                )}
+                {/* pad for the tall blank bill body */}
+                <tr><td className="h-16 border border-black/60 px-2 py-1 align-top">&nbsp;</td><td className="border border-black/60 px-2 py-1">&nbsp;</td></tr>
+              </>
+            ) : (
+              // content-based voucher: the whole particulars text is one cell, amount alongside
               <tr>
-                <td className="border border-black/60 px-2 py-1">Labour (श्रमिक) = {v.labour_mandays} मा.दि. @ ₹{v.labour_rate}</td>
-                <td className="border border-black/60 px-2 py-1 text-right">{fmt(v.labour_amount)}</td>
+                <td className="h-72 border border-black/60 px-3 py-2 align-top whitespace-pre-wrap leading-relaxed">{v.narrative}</td>
+                <td className="border border-black/60 px-2 py-2 text-right align-top">{fmt(v.total_amount)}</td>
               </tr>
             )}
-            {/* pad for the tall blank bill body */}
-            <tr><td className="h-16 border border-black/60 px-2 py-1 align-top">&nbsp;</td><td className="border border-black/60 px-2 py-1">&nbsp;</td></tr>
             <tr className="font-bold">
               <td className="border border-black/60 px-2 py-1 text-right">Total</td>
               <td className="border border-black/60 px-2 py-1 text-right">{fmt(v.total_amount)}</td>
@@ -138,7 +147,7 @@ export default async function VoucherPrintPage({ params }: { params: Promise<{ i
           </tbody>
         </table>
 
-        {((v.gst_amount ?? 0) > 0 || (v.tds_amount ?? 0) > 0) && (() => {
+        {hasParticulars && ((v.gst_amount ?? 0) > 0 || (v.tds_amount ?? 0) > 0) && (() => {
           // GST is "added" (vendor/material bill) when net ≈ goods + gst − tds; otherwise it's a deduction
           const gstAdditive = Math.round(Number(v.net_payable ?? 0)) === Math.round(Number(v.total_amount) + Number(v.gst_amount || 0) - Number(v.tds_amount || 0));
           return (

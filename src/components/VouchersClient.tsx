@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Card, StatusBadge, Modal, Field, Input, Select } from "@/components/ui";
 import { useToast } from "@/components/feedback";
 import { fmt, fmtL, rupeesWords, todayISO } from "@/lib/utils";
 import type { Role, VoucherParticular, WorkCategory } from "@/lib/types";
+import type { ExtractedVoucher } from "@/lib/gemini";
 import { raiseVoucher, editVoucher, certifyVoucher, passVoucher, returnVoucher, cancelVoucher, markVoucherPaid, unmarkVoucherPaid } from "@/app/(app)/finance/vouchers/actions";
-import { createVendorInline } from "@/app/(app)/finance/vendors/actions";
 import { VoucherAttachments } from "@/components/VoucherAttachments";
 
 export interface PickerWork { id: string; name: string; amount: number; disbursed: number; category?: WorkCategory | null; }
@@ -26,6 +26,7 @@ interface Voucher {
   gst_rate: number | null; gst_amount: number | null; tds_rate: number | null; tds_amount: number | null; net_payable: number | null;
   bank_paid?: boolean | null; bank_ref?: string | null; bank_paid_at?: string | null;
   attachments?: { path: string }[] | null;
+  allocations?: { project_id: string | null; subproject_id: string | null; work_id: string | null; amount: number }[] | null;
   work_category?: WorkCategory | null;
   return_remark: string | null; created_at: string; passed_at?: string | null;
 }
@@ -36,7 +37,6 @@ const isPending = (v: Voucher) => v.status === "raised" || v.status === "certifi
 const monthOf = (v: Voucher) => String(v.passed_at || v.created_at).slice(0, 7);
 const countFor = (vs: Voucher[], f: Filter) =>
   f === "all" ? vs.length : f === "pending" ? vs.filter(isPending).length : vs.filter((v) => v.status === f).length;
-const emptyRow = (): VoucherParticular => ({ sno: 0, desc: "", qty: null, unit: "", rate: null, amount: 0 });
 
 export function VouchersClient({
   vouchers, picker, ranges, vendors, role, rangeId, perms, prefill,
@@ -73,6 +73,10 @@ export function VouchersClient({
   const [editing, setEditing] = useState<Voucher | null>(null);
   const [showBuilder, setShowBuilder] = useState(!!prefill && perms.raise);
   const [busy, setBusy] = useState(false);
+  // AI voucher upload (image/PDF → Gemini extract → prefill builder, keep original as attachment)
+  const uploadRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+  const [extractedDraft, setExtractedDraft] = useState<{ data: ExtractedVoucher; file: File } | null>(null);
   // search + advanced filters
   const [q, setQ] = useState("");
   const [rangeF, setRangeF] = useState("");
@@ -156,8 +160,21 @@ export function VouchersClient({
     await run(() => markVoucherPaid(v.id, bankRef || null, bankDate || null), "Marked paid in bank", { id: v.id, patch: { bank_paid: true, bank_ref: bankRef || null, bank_paid_at: bankDate || null } });
   }
 
-  function openNew() { setEditing(null); setShowBuilder(true); }
-  function openEdit(v: Voucher) { setEditing(v); setShowBuilder(true); }
+  function openNew() { setEditing(null); setExtractedDraft(null); setShowBuilder(true); }
+  function openEdit(v: Voucher) { setEditing(v); setExtractedDraft(null); setShowBuilder(true); }
+  async function onUploadVoucher(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]; if (file) {
+      setUploading(true);
+      try {
+        const fd = new FormData(); fd.set("file", file);
+        const res = await fetch("/api/vouchers/extract", { method: "POST", body: fd });
+        const data = await res.json();
+        if (!res.ok) { toast.error(data.error || "Couldn't read the voucher"); return; }
+        setEditing(null); setExtractedDraft({ data: data.voucher ?? {}, file }); setShowBuilder(true);
+        toast.success("Read the voucher — review & save");
+      } finally { setUploading(false); if (uploadRef.current) uploadRef.current.value = ""; }
+    }
+  }
   function closeBuilder() {
     setShowBuilder(false);
     if (prefill) router.replace("/finance/vouchers"); // clear prefill params
@@ -170,7 +187,13 @@ export function VouchersClient({
           <h1 className="text-2xl font-extrabold text-forest-dark">Vouchers (IX-59)</h1>
           <p className="text-sm text-black/50">Raise → certify → pass & disburse</p>
         </div>
-        {perms.raise && <Button onClick={openNew}>＋ New Voucher</Button>}
+        {perms.raise && (
+          <div className="flex items-center gap-2">
+            <input ref={uploadRef} type="file" accept="image/*,application/pdf" className="hidden" onChange={onUploadVoucher} />
+            <Button variant="outline" disabled={uploading} onClick={() => uploadRef.current?.click()}>{uploading ? "Reading…" : "⬆ Upload voucher"}</Button>
+            <Button onClick={openNew}>＋ New Voucher</Button>
+          </div>
+        )}
       </header>
 
       <div className="mb-4 flex flex-wrap items-center gap-1">
@@ -302,9 +325,10 @@ export function VouchersClient({
       )}
 
       {showBuilder && (
-        <Builder key={editing?.id ?? "new"} picker={picker} ranges={ranges} vendors={vendors} needsRange={!rangeId}
+        <Builder key={editing?.id ?? (extractedDraft ? "extracted" : "new")} picker={picker} ranges={ranges} vendors={vendors} needsRange={!rangeId}
           initial={editing} prefill={editing ? null : prefill}
-          onClose={closeBuilder} onSaved={() => { closeBuilder(); router.refresh(); }} />
+          extracted={extractedDraft?.data ?? null} attachFile={extractedDraft?.file ?? null}
+          onClose={() => { setExtractedDraft(null); closeBuilder(); }} onSaved={() => { setExtractedDraft(null); closeBuilder(); router.refresh(); }} />
       )}
 
       <Modal open={!!returnFor} onClose={() => setReturnFor(null)} title={`Return ${returnFor?.challan_no ?? "voucher"}`}>
@@ -361,139 +385,98 @@ export function VouchersClient({
 }
 
 function Builder({
-  picker, ranges, vendors, needsRange, initial, prefill, onClose, onSaved,
-}: { picker: PickerProject[]; ranges: RangeOpt[]; vendors: Vendor[]; needsRange: boolean; initial: Voucher | null; prefill: Prefill | null; onClose: () => void; onSaved: () => void; }) {
+  picker, ranges, needsRange, initial, prefill, extracted, attachFile, onClose, onSaved,
+}: { picker: PickerProject[]; ranges: RangeOpt[]; vendors: Vendor[]; needsRange: boolean; initial: Voucher | null; prefill: Prefill | null; extracted?: ExtractedVoucher | null; attachFile?: File | null; onClose: () => void; onSaved: () => void; }) {
   const toast = useToast();
-  const [vendorList, setVendorList] = useState<Vendor[]>(vendors);
-  const [payee, setPayee] = useState(initial?.payee_name ?? "");
-  const [contact, setContact] = useState(initial?.payee_contact ?? "");
-  const [savingVendor, setSavingVendor] = useState(false);
 
-  // does the current payee already match a vendor in the list?
-  const payeeMatches = (name: string) => vendorList.some((v) => v.name.toLowerCase() === name.trim().toLowerCase());
+  // compose a content draft + amount from an uploaded (OCR'd) voucher
+  const extractedContent = extracted
+    ? [extracted.narrative, ...(extracted.particulars ?? []).map((p) => `${p.desc ?? ""}${p.qty ? ` — ${p.qty} ${p.unit ?? ""} @ ₹${p.rate ?? ""}` : ""}${p.amount ? ` = ₹${p.amount}` : ""}`)].filter(Boolean).join("\n")
+    : "";
+  const extractedAmount = extracted?.particulars?.length ? extracted.particulars.reduce((s, p) => s + (Number(p.amount) || 0), 0) : 0;
 
-  function pickVendor(id: string) {
-    const v = vendorList.find((x) => x.id === id);
-    if (!v) return;
-    setPayee(v.name);
-    setContact(v.phone || v.contact_person || "");
-  }
-
-  async function saveAsVendor() {
-    const name = payee.trim();
-    if (!name) return;
-    setSavingVendor(true);
-    try {
-      const res = await createVendorInline({ name, phone: contact || null });
-      if (!res.ok) { toast.error(res.error || "Couldn't save vendor"); return; }
-      setVendorList((list) => [...list.filter((v) => v.id !== res.data!.id), res.data!].sort((a, b) => a.name.localeCompare(b.name)));
-      toast.success(`Saved "${name}" to vendors`);
-    } finally { setSavingVendor(false); }
-  }
-
-  const [head, setHead] = useState(initial?.head_of_service ?? "");
-  const [narrative, setNarrative] = useState(initial?.narrative ?? "");
-  const [pasteOpen, setPasteOpen] = useState(false);
-  const [pasteText, setPasteText] = useState("");
-  const [from, setFrom] = useState(initial?.work_from ?? todayISO());
-  const [to, setTo] = useState(initial?.work_to ?? todayISO());
+  const [head, setHead] = useState(initial?.head_of_service ?? extracted?.head_of_service ?? "");
+  const [content, setContent] = useState(initial?.narrative ?? extractedContent ?? "");
+  const [amount, setAmount] = useState<string>(initial?.total_amount != null ? String(initial.total_amount) : (extractedAmount ? String(extractedAmount) : ""));
+  const [from] = useState(initial?.work_from ?? extracted?.work_from ?? todayISO());
   const [rangeSel, setRangeSel] = useState("");
-  const [projectId, setProjectId] = useState(initial?.project_id ?? prefill?.project_id ?? "");
-  const [subId, setSubId] = useState(initial?.subproject_id ?? prefill?.subproject_id ?? "");
-  const [workId, setWorkId] = useState(initial?.work_id ?? prefill?.work_id ?? "");
-  const [rows, setRows] = useState<VoucherParticular[]>(initial?.particulars?.length ? initial.particulars : [emptyRow()]);
-  const [mandays, setMandays] = useState<string>(initial?.labour_mandays?.toString() ?? "");
-  const [wage, setWage] = useState<string>(initial?.labour_rate?.toString() ?? "");
-  const [gstRate, setGstRate] = useState<string>(initial?.gst_rate?.toString() ?? "");
-  const [tdsRate, setTdsRate] = useState<string>(initial?.tds_rate?.toString() ?? "");
+  // allocations: a voucher can be split across projects/subprojects/works
+  const [allocs, setAllocs] = useState<{ project_id: string; subproject_id: string; work_id: string; amount: string }[]>(
+    initial?.allocations?.length
+      ? initial.allocations.map((a) => ({ project_id: a.project_id ?? "", subproject_id: a.subproject_id ?? "", work_id: a.work_id ?? "", amount: String(a.amount ?? "") }))
+      : [{ project_id: prefill?.project_id ?? "", subproject_id: prefill?.subproject_id ?? "", work_id: prefill?.work_id ?? "", amount: "" }]
+  );
   const [busy, setBusy] = useState(false);
 
-  const proj = picker.find((p) => p.id === projectId);
-  const sub = proj?.subprojects.find((s) => s.id === subId);
-  const work = sub?.works.find((w) => w.id === workId);
-  const labourAmount = (parseFloat(mandays) || 0) * (parseFloat(wage) || 0);
-  const total = useMemo(() => rows.reduce((s, r) => s + (Number(r.amount) || 0), 0) + labourAmount, [rows, labourAmount]);
-  const gstAmount = Math.round(total * (parseFloat(gstRate) || 0)) / 100;
-  const tdsAmount = Math.round(total * (parseFloat(tdsRate) || 0)) / 100;
-  const netPayable = total - gstAmount - tdsAmount;
+  const proj0 = picker.find((p) => p.id === allocs[0]?.project_id);
+  const total = parseFloat(amount) || 0;
 
-  // Budget check (warn-only): compare the total against what's left on the most specific link.
-  // When editing, add this voucher's own amount back so it isn't counted against itself.
+  const singleAlloc = allocs.length === 1;
+  const allocatedTotal = singleAlloc ? total : allocs.reduce((s, a) => s + (parseFloat(a.amount) || 0), 0);
+  const allocMismatch = !singleAlloc && Math.abs(allocatedTotal - total) > 0.5;
+  const anyLink = allocs.some((a) => a.project_id || a.subproject_id || a.work_id);
+
+  // budget warn (single-allocation only — multi shows the allocated-vs-total check instead)
   const budget = useMemo(() => {
-    let level: string | null = null, sanctioned = 0, disbursed = 0, alreadySelf = 0;
-    if (work) {
-      level = `work "${work.name}"`; sanctioned = work.amount; disbursed = work.disbursed;
-      if (initial?.work_id === work.id) alreadySelf = Number(initial.total_amount || 0);
-    } else if (sub) {
-      level = `subproject "${sub.name}"`; sanctioned = sub.sanctioned; disbursed = sub.disbursed;
-      if (initial && initial.subproject_id === sub.id && !initial.work_id) alreadySelf = Number(initial.total_amount || 0);
-    } else if (proj) {
-      level = `project "${proj.name}"`; sanctioned = proj.sanctioned; disbursed = proj.disbursed;
-      if (initial && initial.project_id === proj.id && !initial.subproject_id) alreadySelf = Number(initial.total_amount || 0);
-    }
+    if (!singleAlloc) return null;
+    const rp = picker.find((p) => p.id === allocs[0]?.project_id);
+    const rs = rp?.subprojects.find((s) => s.id === allocs[0]?.subproject_id);
+    const rw = rs?.works.find((w) => w.id === allocs[0]?.work_id);
+    let level: string | null = null, sanctioned = 0, disbursed = 0, self = 0;
+    if (rw) { level = `work "${rw.name}"`; sanctioned = rw.amount; disbursed = rw.disbursed; if (initial?.work_id === rw.id) self = Number(initial.total_amount || 0); }
+    else if (rs) { level = `subproject "${rs.name}"`; sanctioned = rs.sanctioned; disbursed = rs.disbursed; if (initial?.subproject_id === rs.id && !initial?.work_id) self = Number(initial.total_amount || 0); }
+    else if (rp) { level = `project "${rp.name}"`; sanctioned = rp.sanctioned; disbursed = rp.disbursed; if (initial?.project_id === rp.id && !initial?.subproject_id) self = Number(initial.total_amount || 0); }
     if (!level || sanctioned <= 0) return null;
-    const available = sanctioned - disbursed + alreadySelf;
+    const available = sanctioned - disbursed + self;
     return { level, sanctioned, available, over: total - available };
-  }, [work, sub, proj, total, initial]);
+  }, [singleAlloc, allocs, picker, total, initial]);
   const overBudget = !!budget && budget.over > 0;
 
-  function setRow(i: number, patch: Partial<VoucherParticular>) {
-    setRows((rs) => rs.map((r, idx) => {
-      if (idx !== i) return r;
-      const nr = { ...r, ...patch };
-      if (patch.qty !== undefined || patch.rate !== undefined) nr.amount = (Number(nr.qty) || 0) * (Number(nr.rate) || 0);
-      return nr;
+  function setAlloc(i: number, patch: Partial<{ project_id: string; subproject_id: string; work_id: string; amount: string }>) {
+    setAllocs((as) => as.map((a, idx) => {
+      if (idx !== i) return a;
+      const na = { ...a, ...patch };
+      if (patch.project_id !== undefined) { na.subproject_id = ""; na.work_id = ""; if (i === 0) { const np = picker.find((p) => p.id === patch.project_id); setHead((h) => h || (np?.name ?? "")); } }
+      if (patch.subproject_id !== undefined) na.work_id = "";
+      return na;
     }));
   }
 
-  // prefill case (opened from a project row): auto-fill Head of Service once on mount
+  // prefill case (opened from a project row, or extracted): auto-fill Head of Service once on mount
   useEffect(() => {
-    if (projectId && !head) { const np = picker.find((p) => p.id === projectId); if (np) setHead(np.name); }
+    const p0 = allocs[0]?.project_id;
+    if (p0 && !head) { const np = picker.find((p) => p.id === p0); if (np) setHead(np.name); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // picking a project auto-fills Head of Service from the project name (editable)
-  function selectProject(id: string) {
-    setProjectId(id); setSubId(""); setWorkId("");
-    const np = picker.find((p) => p.id === id);
-    setHead(np ? np.name : "");
-  }
-
-  // paste rows from Excel/CSV: each line → a particular (tab- or comma-separated)
-  function parsePaste() {
-    const num = (x?: string) => { const n = parseFloat((x || "").replace(/[₹,\s]/g, "")); return Number.isFinite(n) ? n : null; };
-    const lines = pasteText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-    const parsed: VoucherParticular[] = lines.map((line, idx) => {
-      const cols = line.split(line.includes("\t") ? "\t" : ",").map((c) => c.trim());
-      let desc = cols[0] || "", qty: number | null = null, unit: string | null = null, rate: number | null = null, amount = 0;
-      if (cols.length >= 5) { qty = num(cols[1]); unit = cols[2] || null; rate = num(cols[3]); amount = num(cols[4]) || 0; }
-      else if (cols.length === 4) { qty = num(cols[1]); rate = num(cols[2]); amount = num(cols[3]) || 0; }
-      else if (cols.length === 3) { qty = num(cols[1]); rate = num(cols[2]); amount = 0; }
-      else if (cols.length === 2) { amount = num(cols[1]) || 0; }
-      if (!amount && qty != null && rate != null) amount = qty * rate;
-      return { sno: idx + 1, desc, qty, unit, rate, amount };
-    });
-    if (!parsed.length) return;
-    setRows((rs) => ((rs.length === 1 && !rs[0].desc && !rs[0].amount) ? parsed : [...rs, ...parsed]));
-    setPasteText(""); setPasteOpen(false);
-  }
-
   async function save() {
     if (needsRange && !rangeSel) { toast.error("Please select a range for this voucher."); return; }
+    if (!content.trim()) { toast.error("Enter the voucher content."); return; }
     setBusy(true);
-    const particulars = rows.filter((r) => r.desc || r.amount).map((r, i) => ({ ...r, sno: i + 1, amount: Number(r.amount) || 0 }));
+    const linked = allocs.filter((a) => a.project_id || a.subproject_id || a.work_id);
+    const allocations = linked.map((a) => ({
+      project_id: a.project_id || null, subproject_id: a.subproject_id || null, work_id: a.work_id || null,
+      amount: linked.length === 1 ? total : (parseFloat(a.amount) || 0),
+    }));
+    const first = allocs[0] ?? { project_id: "", subproject_id: "", work_id: "" };
     const payload = {
-      project_id: projectId || null, subproject_id: subId || null, work_id: workId || null,
-      project_name: proj?.name ?? null, head_of_service: head || null, narrative: narrative || null,
-      payee_name: payee || null, payee_contact: contact || null, work_from: from || null, work_to: to || null,
-      particulars, labour_mandays: parseFloat(mandays) || null, labour_rate: parseFloat(wage) || null,
-      labour_amount: labourAmount || null,
-      gst_rate: parseFloat(gstRate) || null, gst_amount: gstAmount || null,
-      tds_rate: parseFloat(tdsRate) || null, tds_amount: tdsAmount || null,
-      range_id: needsRange ? rangeSel : null,
+      project_id: first.project_id || null, subproject_id: first.subproject_id || null, work_id: first.work_id || null,
+      project_name: proj0?.name ?? null, head_of_service: head || null, narrative: content || null,
+      payee_name: null, payee_contact: null, work_from: from || null, work_to: null,
+      particulars: [], total_amount: total,
+      labour_mandays: null, labour_rate: null, labour_amount: null,
+      gst_rate: null, gst_amount: null, tds_rate: null, tds_amount: null,
+      range_id: needsRange ? rangeSel : null, allocations,
     };
     const res = initial ? await editVoucher(initial.id, payload) : await raiseVoucher(payload);
     if (!res.ok) { toast.error(res.error || "Couldn't save voucher"); setBusy(false); return; }
+    // keep the uploaded source document as the voucher's attachment
+    if (!initial && attachFile && (res as { data?: string }).data) {
+      try {
+        const fd = new FormData(); fd.set("file", attachFile);
+        await fetch(`/api/vouchers/${(res as { data?: string }).data}/attachments`, { method: "POST", body: fd });
+      } catch { /* non-fatal */ }
+    }
     toast.success(initial ? "Voucher updated" : "Voucher raised");
     onSaved();
   }
@@ -511,117 +494,59 @@ function Builder({
         )}
 
         <div>
-          <div className="mb-1 text-xs font-semibold text-black/60">Link to Project / Subproject / Work</div>
-          <div className="grid grid-cols-3 gap-3">
-            <Select value={projectId} onChange={(e) => selectProject(e.target.value)}>
-              <option value="">— unmapped —</option>
-              {picker.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </Select>
-            <Select value={subId} onChange={(e) => { setSubId(e.target.value); setWorkId(""); }} disabled={!proj}>
-              <option value="">— whole project —</option>
-              {proj?.subprojects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </Select>
-            <Select value={workId} onChange={(e) => setWorkId(e.target.value)} disabled={!sub}>
-              <option value="">— whole subproject —</option>
-              {sub?.works.map((w) => <option key={w.id} value={w.id}>{w.name} · {fmtL(w.amount)}</option>)}
-            </Select>
+          <div className="mb-1 flex items-center justify-between">
+            <span className="text-xs font-semibold text-black/60">Allocate to project(s){allocs.length > 1 ? ` · split across ${allocs.length}` : ""}</span>
+            <button type="button" onClick={() => setAllocs((as) => [...as, { project_id: "", subproject_id: "", work_id: "", amount: "" }])} className="text-xs font-semibold text-forest hover:underline">＋ Split to another project</button>
           </div>
+          <div className="space-y-1">
+            {allocs.map((a, i) => {
+              const rp = picker.find((p) => p.id === a.project_id);
+              const rs = rp?.subprojects.find((s) => s.id === a.subproject_id);
+              return (
+                <div key={i} className={`grid items-center gap-1 ${singleAlloc ? "grid-cols-3" : "grid-cols-[1fr_1fr_1fr_90px_24px]"}`}>
+                  <Select value={a.project_id} onChange={(e) => setAlloc(i, { project_id: e.target.value })}>
+                    <option value="">— unmapped —</option>
+                    {picker.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  </Select>
+                  <Select value={a.subproject_id} onChange={(e) => setAlloc(i, { subproject_id: e.target.value })} disabled={!rp}>
+                    <option value="">— whole project —</option>
+                    {rp?.subprojects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                  </Select>
+                  <Select value={a.work_id} onChange={(e) => setAlloc(i, { work_id: e.target.value })} disabled={!rs}>
+                    <option value="">— whole subproject —</option>
+                    {rs?.works.map((w) => <option key={w.id} value={w.id}>{w.name} · {fmtL(w.amount)}</option>)}
+                  </Select>
+                  {!singleAlloc && <Input placeholder="₹ amount" type="number" value={a.amount} onChange={(e) => setAlloc(i, { amount: e.target.value })} />}
+                  {!singleAlloc && <button className="text-red-500" onClick={() => setAllocs((as) => as.filter((_, idx) => idx !== i))}>✕</button>}
+                </div>
+              );
+            })}
+          </div>
+          {!singleAlloc && (
+            <div className={`mt-1 px-1 text-xs ${allocMismatch ? "font-semibold text-amber-700" : "text-black/45"}`}>
+              Allocated <b>{fmt(allocatedTotal)}</b> of {fmt(total)}{allocMismatch ? ` · ${fmt(Math.abs(total - allocatedTotal))} ${allocatedTotal > total ? "over" : "unallocated"}` : " ✓"}
+            </div>
+          )}
         </div>
 
         <Field label="Head of Service (auto-filled from the project — editable)">
-          <Input value={head} onChange={(e) => setHead(e.target.value)} placeholder="e.g. State CAMPA — Damgarh Nala…" />
+          <Input value={head} onChange={(e) => setHead(e.target.value)} placeholder="e.g. राज्य केम्पा योजना — दमगढ़ नाला…" />
         </Field>
 
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Work from"><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
-          <Field label="to"><Input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
-        </div>
-
-        {/* voucher content: the narrative names the payee and describes the work, as on the real IX-59 */}
+        {/* the whole particulars go here as free text, exactly as written on the voucher */}
         <div className="rounded-xl border border-forest/30 bg-forest-tint/50 px-4 py-3">
-          <div className="mb-1 text-xs font-bold uppercase tracking-wide text-forest-dark">Voucher content</div>
-          <Field label="Narrative (printed above the particulars — name the payee & describe the work)">
-            <textarea value={narrative} onChange={(e) => setNarrative(e.target.value)} rows={3}
-              className="w-full rounded-lg border border-black/10 px-3 py-2 text-sm outline-none focus:border-forest focus:ring-2 focus:ring-forest/20"
-              placeholder="e.g. राशि भुगतान किया गया GEETA AROGYA AGENCY … के बिल क्रं 0519 दिनांक 02.06.2026 के द्वारा …" />
-          </Field>
-          <div className="mt-2 grid grid-cols-2 gap-3">
-            <Field label="Paid to (name, for the list)"><Input value={payee} onChange={(e) => setPayee(e.target.value)} placeholder="e.g. Kuwar Singh / M/s …" /></Field>
-            {vendorList.length > 0 && (
-              <Field label="…or pick a saved vendor / payee">
-                <Select value={vendorList.find((v) => v.name.toLowerCase() === payee.trim().toLowerCase())?.id ?? ""} onChange={(e) => pickVendor(e.target.value)}>
-                  <option value="">— pick from list —</option>
-                  {vendorList.map((v) => <option key={v.id} value={v.id}>{v.name}{v.phone ? ` · ${v.phone}` : ""}</option>)}
-                </Select>
-              </Field>
-            )}
-          </div>
-          {payee.trim() && !payeeMatches(payee) && (
-            <button type="button" onClick={saveAsVendor} disabled={savingVendor} className="mt-2 text-xs font-semibold text-forest hover:underline disabled:opacity-50">
-              {savingVendor ? "Saving…" : `＋ Save "${payee.trim()}" to the vendor list`}
-            </button>
-          )}
-        </div>
-
-        <div>
-          <div className="mb-1 flex items-center justify-between">
-            <span className="text-xs font-semibold text-black/60">Particulars</span>
-            <button type="button" onClick={() => setPasteOpen((o) => !o)} className="text-xs font-semibold text-forest hover:underline">📋 Paste from Excel/CSV</button>
-          </div>
-          {pasteOpen && (
-            <div className="mb-2 rounded-lg border border-black/10 bg-black/[0.02] p-2">
-              <textarea value={pasteText} onChange={(e) => setPasteText(e.target.value)} rows={3}
-                className="w-full rounded border border-black/10 px-2 py-1.5 font-mono text-xs outline-none focus:border-forest"
-                placeholder={"Paste rows — tab or comma separated:\nDescription\tQty\tUnit\tRate\tAmount\nFirst Aid Box\t115\tNos\t2169.50\t249492.50"} />
-              <div className="mt-1 flex justify-end gap-2">
-                <button type="button" onClick={() => { setPasteText(""); setPasteOpen(false); }} className="text-xs text-black/50 hover:underline">Cancel</button>
-                <Button size="sm" onClick={parsePaste} disabled={!pasteText.trim()}>Add rows</Button>
-              </div>
-            </div>
-          )}
-          <div className="space-y-1">
-            {rows.map((r, i) => (
-              <div key={i} className="grid grid-cols-[1fr_60px_60px_70px_90px_24px] items-center gap-1">
-                <Input placeholder="Description" value={r.desc} onChange={(e) => setRow(i, { desc: e.target.value })} />
-                <Input placeholder="Qty" type="number" value={r.qty ?? ""} onChange={(e) => setRow(i, { qty: parseFloat(e.target.value) || null })} />
-                <Input placeholder="Unit" value={r.unit ?? ""} onChange={(e) => setRow(i, { unit: e.target.value })} />
-                <Input placeholder="Rate" type="number" value={r.rate ?? ""} onChange={(e) => setRow(i, { rate: parseFloat(e.target.value) || null })} />
-                <Input placeholder="Amount" type="number" value={r.amount || ""} onChange={(e) => setRow(i, { amount: parseFloat(e.target.value) || 0 })} />
-                <button className="text-red-500" onClick={() => setRows((rs) => rs.filter((_, idx) => idx !== i))}>✕</button>
-              </div>
-            ))}
-          </div>
-          <button className="mt-1 text-sm font-semibold text-forest" onClick={() => setRows((rs) => [...rs, emptyRow()])}>＋ Add row</button>
-        </div>
-
-        <div className="grid grid-cols-3 gap-3">
-          <Field label="Labour (mandays)"><Input type="number" value={mandays} onChange={(e) => setMandays(e.target.value)} /></Field>
-          <Field label="Wage ₹/manday"><Input type="number" value={wage} onChange={(e) => setWage(e.target.value)} /></Field>
-          <Field label="Labour total ₹"><Input value={labourAmount ? fmt(labourAmount) : ""} readOnly /></Field>
-        </div>
-
-        <div className="rounded-xl border border-black/10 bg-black/[0.02] px-4 py-3">
-          <div className="mb-2 text-xs font-semibold text-black/60">GST &amp; TDS deductions {work?.category ? `· work type: ${work.category}` : ""}</div>
-          <div className="grid grid-cols-4 gap-3">
-            <Field label="GST %"><Input type="number" value={gstRate} onChange={(e) => setGstRate(e.target.value)} placeholder="0" /></Field>
-            <Field label="GST ₹"><Input value={gstAmount ? fmt(gstAmount) : ""} readOnly /></Field>
-            <Field label="TDS %"><Input type="number" value={tdsRate} onChange={(e) => setTdsRate(e.target.value)} placeholder="0" /></Field>
-            <Field label="TDS ₹"><Input value={tdsAmount ? fmt(tdsAmount) : ""} readOnly /></Field>
-          </div>
-          {(gstAmount > 0 || tdsAmount > 0) && (
-            <div className="mt-2 flex items-center justify-between text-sm">
-              <span className="text-black/50">Net payable after deductions</span>
-              <span className="font-bold text-forest-dark">{fmt(netPayable)}</span>
-            </div>
-          )}
+          <div className="mb-1 text-xs font-bold uppercase tracking-wide text-forest-dark">Voucher content (particulars)</div>
+          <textarea value={content} onChange={(e) => setContent(e.target.value)} rows={10}
+            className="w-full rounded-lg border border-black/10 px-3 py-2 text-sm leading-relaxed outline-none focus:border-forest focus:ring-2 focus:ring-forest/20"
+            placeholder={"Type the full particulars exactly as on the voucher — payee, work description, item/rate/amount lines, GST/TDS breakdown, etc.\n\ne.g. राशि भुगतान किया गया GEETA AROGYA AGENCY … के बिल क्रं 0519 दिनांक 02.06.2026 के द्वारा …\n1. FIRST AID BOX — 115 × 2169.50 = 249492.50\nCGST 9% / SGST 9% …  TDS 2% …"} />
         </div>
 
         <div className="flex items-center justify-between rounded-xl border border-black/5 bg-forest-tint px-4 py-3">
-          <div>
-            <div className="text-[11px] uppercase tracking-wide text-black/50">Total amount</div>
-            <div className="text-xs text-black/50">{rupeesWords(total)}</div>
+          <div className="flex-1">
+            <div className="text-[11px] uppercase tracking-wide text-black/50">Amount ₹ (payable)</div>
+            <div className="text-xs text-black/50">{total ? rupeesWords(total) : "—"}</div>
           </div>
-          <div className="text-2xl font-extrabold text-forest-dark">{fmt(total)}</div>
+          <Input type="number" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0" className="max-w-[180px] text-right text-lg font-extrabold" />
         </div>
 
         {overBudget && budget && (
@@ -636,7 +561,7 @@ function Builder({
             Available on {budget.level}: <b>{fmt(budget.available)}</b> of {fmt(budget.sanctioned)} sanctioned.
           </div>
         )}
-        {!projectId && (
+        {!anyLink && (
           <div className="px-1 text-xs text-black/45">Not linked to a project — this voucher won’t appear in any project’s released amount.</div>
         )}
 
