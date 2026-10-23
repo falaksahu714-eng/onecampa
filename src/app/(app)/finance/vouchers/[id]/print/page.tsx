@@ -16,16 +16,26 @@ async function nameOf(supabase: ReturnType<typeof db>, id: string | null) {
 
 const dstr = (x: string | null | undefined) => (x ? new Date(x).toLocaleDateString("en-IN") : "____________");
 
-/** Digital "verified" stamp shown once a stage (raise/certify/pass) is processed in the system. */
-function VerifiedStamp({ name, role, when }: { name: string | null; role: string; when: string | null }) {
-  if (!name || !when) {
-    return <div className="mb-8 border-b border-black/50" />;
-  }
+/** One statutory certification. When the stage is processed in the system (name + when),
+ *  it is drawn as a green "DIGITALLY VERIFIED" box with the certificate text inside it;
+ *  otherwise a plain box with a blank line for a manual signature. */
+function CertificationBox({ text, role, area, name, when }: { text: string; role: string; area: string; name: string | null; when: string | null }) {
+  const live = !!(name && when);
   return (
-    <div className="mb-2 inline-block -rotate-3 rounded-md border-2 border-emerald-600 px-2 py-1 leading-tight text-emerald-700">
-      <div className="text-[8px] font-bold tracking-wider">✓ DIGITALLY VERIFIED</div>
-      <div className="text-[10px] font-semibold text-emerald-800">{name}</div>
-      <div className="text-[7.5px]">{role} · {new Date(when).toLocaleString("en-IN")}</div>
+    <div className={`break-inside-avoid rounded-md border-2 px-3 py-2 ${live ? "border-emerald-600 bg-emerald-50/40" : "border-black/40"}`}>
+      {live && <div className="mb-1 text-[8px] font-bold tracking-wider text-emerald-700">✓ DIGITALLY VERIFIED</div>}
+      <p className="text-justify leading-relaxed">{text}</p>
+      <div className="mt-2 flex items-end justify-between gap-3">
+        <div className="text-[11px]">
+          <div className="font-semibold">{role}</div>
+          <div className="text-black/70">{area} {live ? "" : "___________________"}</div>
+        </div>
+        <div className="text-right">
+          {live
+            ? <div className="leading-tight text-emerald-800"><div className="text-[11px] font-semibold">{name}</div><div className="text-[8px]">{when ? new Date(when).toLocaleString("en-IN") : ""}</div></div>
+            : <div className="mb-5 w-44 border-b border-black/50" />}
+        </div>
+      </div>
     </div>
   );
 }
@@ -195,18 +205,9 @@ export default async function VoucherPrintPage({ params }: { params: Promise<{ i
         </div>
 
         {/* statutory certifications (प्रमाणीकरण) — Ranger & SDO are digitally verified, others signed manually */}
-        <div className="mt-6 space-y-5 text-[12px] leading-relaxed">
+        <div className="mt-6 space-y-3 text-[12px]">
           {certifications.map((c, i) => (
-            <div key={i} className="break-inside-avoid">
-              <p className="text-justify">{c.text}</p>
-              <div className="ml-auto mt-2 w-60 text-center">
-                {c.name && c.when
-                  ? <VerifiedStamp name={c.name} role={c.role} when={c.when} />
-                  : <div className="mb-7 border-b border-black/50" />}
-                <div className="font-semibold">{c.role}</div>
-                <div className="text-[11px] text-black/70">{c.area} ___________________</div>
-              </div>
-            </div>
+            <CertificationBox key={i} text={c.text} role={c.role} area={c.area} name={c.name} when={c.when} />
           ))}
         </div>
 
@@ -241,14 +242,17 @@ export default async function VoucherPrintPage({ params }: { params: Promise<{ i
               </figure>
             ))}
           </div>
-          {pdfs.length > 0 && (
-            <div className="mt-6 text-[11px]">
-              <div className="font-bold">PDF attachments:</div>
-              <ul className="ml-4 list-disc">
-                {pdfs.map((a, i) => <li key={i}><a href={a.url} target="_blank" rel="noreferrer" className="underline">{a.name}</a></li>)}
-              </ul>
-            </div>
-          )}
+          {pdfs.map((a, i) => (
+            <figure key={i} className="mt-6">
+              <object data={`${a.url}#toolbar=0&navpanes=0`} type="application/pdf" className="h-[1000px] w-full border border-black/20">
+                {/* fallback for browsers that can't inline-render the PDF */}
+                <iframe src={`${a.url}#toolbar=0&navpanes=0`} title={a.name} className="h-[1000px] w-full border border-black/20" />
+              </object>
+              <figcaption className="mt-1 text-center text-[10px] text-black/50">
+                {a.name} · <a href={a.url} target="_blank" rel="noreferrer" className="underline">open PDF</a>
+              </figcaption>
+            </figure>
+          ))}
         </div>
       )}
     </main>
