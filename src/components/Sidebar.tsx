@@ -22,7 +22,6 @@ const FINANCE = [
   { href: "/finance/upload", label: "Upload PDF", icon: "📄" },
   { href: "/finance/vouchers", label: "Vouchers (IX-59)", icon: "🧾" },
   { href: "/finance/vendors", label: "Vendors / Payees", icon: "🏷️" },
-  { href: "/finance/sanctions", label: "Sanction Letters", icon: "📜" },
   { href: "/finance/reports", label: "Reports", icon: "📈" },
 ];
 const OPERATION = [
@@ -45,11 +44,12 @@ const AUDIT = [
 
 const KEY = "ff_sidebar_collapsed";
 
-export function Sidebar({ session, divisionName, divisions, activeDivisionId, mobileOpen = false, onNavigate }: {
+export function Sidebar({ session, divisionName, divisions, activeDivisionId, badges = {}, mobileOpen = false, onNavigate }: {
   session: Session;
   divisionName: string | null;
   divisions: { id: string; name: string; code: string | null }[];
   activeDivisionId: string | null;
+  badges?: Record<string, number>;
   mobileOpen?: boolean;
   onNavigate?: () => void;
 }) {
@@ -92,15 +92,22 @@ export function Sidebar({ session, divisionName, divisions, activeDivisionId, mo
       <div className={cn("mb-1 px-3 text-[10px] font-bold uppercase tracking-wider text-white/40", lbl)}>{title}</div>
       {items.map((it) => {
         const active = pathname.startsWith(it.href);
+        const badge = badges[it.href] ?? 0;
         return (
           <Link key={it.href} href={it.href} onClick={onNavigate} title={it.label}
             className={cn(
-              "flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition",
+              "relative flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition",
               collapsed && "lg:justify-center lg:gap-0 lg:px-0",
               active ? "bg-white/15 text-white" : "text-white/70 hover:bg-white/10 hover:text-white"
             )}>
             <span className="text-base leading-none">{it.icon}</span>
             <span className={cn("truncate", lbl)}>{it.label}</span>
+            {badge > 0 && (
+              <span className={cn(
+                "ml-auto min-w-[18px] rounded-full bg-amber-400 px-1.5 py-0.5 text-center text-[10px] font-bold leading-none text-black",
+                collapsed && "lg:absolute lg:right-1 lg:top-1 lg:ml-0"
+              )}>{badge > 99 ? "99+" : badge}</span>
+            )}
           </Link>
         );
       })}

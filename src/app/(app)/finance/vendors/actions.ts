@@ -14,11 +14,14 @@ export async function saveVendor(fd: FormData) {
   const id = str(fd.get("id"));
   const name = str(fd.get("name"));
   if (!name) throw new Error("Vendor name is required.");
+  const vendorType = str(fd.get("vendor_type")) === "labour" ? "labour" : "vendor";
   const row = {
-    division_id: divisionId, name,
+    division_id: divisionId, name, vendor_type: vendorType,
     contact_person: str(fd.get("contact_person")), phone: str(fd.get("phone")),
     address: str(fd.get("address")), pan: str(fd.get("pan")), gstin: str(fd.get("gstin")),
     bank_account: str(fd.get("bank_account")), bank_ifsc: str(fd.get("bank_ifsc")),
+    job_card_no: str(fd.get("job_card_no")), aadhaar: str(fd.get("aadhaar")),
+    guardian_name: str(fd.get("guardian_name")), village: str(fd.get("village")),
     notes: str(fd.get("notes")), is_active: fd.get("is_active") !== "off",
     updated_at: new Date().toISOString(),
   };

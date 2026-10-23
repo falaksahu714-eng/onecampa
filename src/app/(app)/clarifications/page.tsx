@@ -60,6 +60,7 @@ export default async function ClarificationsPage({ searchParams }: { searchParam
       projects={(projects ?? []) as { id: string; name: string }[]}
       canCreate={clarifyCanCreate(role)}
       preselectProject={sp.project ?? null}
+      preselectSubject={sp.subject ?? null}
     />
   );
 }

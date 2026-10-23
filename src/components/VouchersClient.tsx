@@ -86,10 +86,16 @@ export function VouchersClient({
     [vouchers, overrides]
   );
 
-  const list = useMemo(() => {
-    let out = filter === "all" ? vdata : filter === "pending" ? vdata.filter(isPending) : vdata.filter((v) => v.status === filter);
+  // scope to the active project/subproject filter so the status-tab counts match what's shown
+  const scoped = useMemo(() => {
+    let out = vdata;
     if (projectFilter) out = out.filter((v) => v.project_id === projectFilter);
     if (subFilter) out = out.filter((v) => v.subproject_id === subFilter);
+    return out;
+  }, [vdata, projectFilter, subFilter]);
+
+  const list = useMemo(() => {
+    let out = filter === "all" ? scoped : filter === "pending" ? scoped.filter(isPending) : scoped.filter((v) => v.status === filter);
     if (month) out = out.filter((v) => monthOf(v) === month);
     if (rangeF) out = out.filter((v) => v.range_id === rangeF);
     if (typeF) out = out.filter((v) => v.work_category === typeF);
@@ -104,7 +110,7 @@ export function VouchersClient({
       out = out.filter((v) => `${v.payee_name ?? ""} ${v.challan_no ?? ""} ${v.project_name ?? ""}`.toLowerCase().includes(s));
     }
     return out;
-  }, [vdata, filter, projectFilter, subFilter, month, rangeF, typeF, dateFrom, dateTo, amtOp, amtA, amtB, q]);
+  }, [scoped, filter, month, rangeF, typeF, dateFrom, dateTo, amtOp, amtA, amtB, q]);
 
   async function run(fn: () => Promise<{ ok: boolean; error?: string }>, okMsg?: string, optimistic?: { id: string; patch: Partial<Voucher> }) {
     if (optimistic) setOverrides((o) => ({ ...o, [optimistic.id]: { ...o[optimistic.id], ...optimistic.patch } }));
@@ -166,7 +172,7 @@ export function VouchersClient({
         {FILTERS.map((f) => (
           <button key={f} onClick={() => setFilter(f)}
             className={`rounded-lg px-3 py-1.5 text-sm font-semibold capitalize ${filter === f ? "bg-forest text-white" : "bg-white text-black/60 hover:bg-forest-tint"}`}>
-            {f} ({countFor(vdata, f)})
+            {f} ({countFor(scoped, f)})
           </button>
         ))}
         {projectFilter && (
@@ -270,6 +276,7 @@ export function VouchersClient({
                 </div>
                 <div className="flex flex-wrap gap-1">
                   <a href={`/finance/vouchers/${v.id}/print`} target="_blank" rel="noreferrer"><Button size="sm" variant="outline">🖨 Print</Button></a>
+                  <a href={`/clarifications?${v.project_id ? `project=${v.project_id}&` : ""}subject=${encodeURIComponent(`Voucher ${v.challan_no}: `)}`} title="Raise a clarification about this voucher"><Button size="sm" variant="ghost">💬 Clarify</Button></a>
                   {canEdit && <Button size="sm" variant="ghost" onClick={() => openEdit(v)}>✎ Edit</Button>}
                   {canCertify && <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => certifyVoucher(v.id), "Voucher certified", { id: v.id, patch: { status: "certified" } })}>✅ Certify</Button>}
                   {canPass && <Button size="sm" disabled={busy} onClick={() => run(() => passVoucher(v.id), "Voucher passed & disbursed", { id: v.id, patch: { status: "passed" } })}>💵 Pass</Button>}

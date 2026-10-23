@@ -4,11 +4,12 @@ import { useState } from "react";
 import { Sidebar } from "@/components/Sidebar";
 import type { Session } from "@/lib/session";
 
-export function Shell({ session, divisionName, divisions, activeDivisionId, children }: {
+export function Shell({ session, divisionName, divisions, activeDivisionId, badges = {}, children }: {
   session: Session;
   divisionName: string | null;
   divisions: { id: string; name: string; code: string | null }[];
   activeDivisionId: string | null;
+  badges?: Record<string, number>;
   children: React.ReactNode;
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -33,6 +34,7 @@ export function Shell({ session, divisionName, divisions, activeDivisionId, chil
         divisionName={divisionName}
         divisions={divisions}
         activeDivisionId={activeDivisionId}
+        badges={badges}
         mobileOpen={mobileOpen}
         onNavigate={() => setMobileOpen(false)}
       />

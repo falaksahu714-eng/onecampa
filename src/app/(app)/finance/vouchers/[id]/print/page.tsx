@@ -91,7 +91,6 @@ export default async function VoucherPrintPage({ params }: { params: Promise<{ i
           <div><b>Date</b> {dstr(v.raised_at || v.created_at)}</div>
         </div>
         <div className="mt-1"><b>Head of Service</b> — <span className="inline-block min-w-[300px] border-b border-dotted border-black/50">&nbsp;</span></div>
-        <div className="mt-1"><b>Paid to:</b> {v.payee_name}{v.payee_contact ? ` (${v.payee_contact})` : ""}</div>
 
         {/* PARTICULARS | AMOUNT */}
         <table className="mt-3 w-full border-collapse text-[12px]">

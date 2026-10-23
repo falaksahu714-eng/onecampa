@@ -68,7 +68,10 @@ export async function postReply(threadId: string, body: string): Promise<Result>
 
   const { error } = await supabase.from("clarification_messages").insert({ clarification_id: threadId, sender_id: s.sub, body: text });
   if (error) return { ok: false, error: error.message };
-  await supabase.from("clarifications").update({ updated_at: new Date().toISOString() }).eq("id", threadId);
+  // lifecycle: a reply from the audience marks it 'answered' (back to the author); the
+  // author replying puts it back to 'open' (awaiting the audience). Resolved stays resolved.
+  const nextStatus = t.status === "resolved" ? "resolved" : (t.created_by === s.sub ? "open" : "answered");
+  await supabase.from("clarifications").update({ status: nextStatus, updated_at: new Date().toISOString() }).eq("id", threadId);
   revalidatePath("/clarifications");
   return { ok: true };
 }

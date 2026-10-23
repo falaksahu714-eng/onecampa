@@ -16,13 +16,16 @@ export interface ThreadVM {
 
 const AUD_LABEL: Record<string, string> = Object.fromEntries(CLARIFY_AUDIENCES.map((a) => [a.value, a.label]));
 const when = (s: string) => new Date(s).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+const STATUS_BADGE: Record<string, string> = {
+  open: "bg-amber-100 text-amber-800", answered: "bg-blue-100 text-blue-800", resolved: "bg-green-100 text-green-800",
+};
 
 export function ClarificationsClient({
-  threads, projects, canCreate, preselectProject,
-}: { threads: ThreadVM[]; projects: { id: string; name: string }[]; canCreate: boolean; preselectProject: string | null }) {
+  threads, projects, canCreate, preselectProject, preselectSubject = null,
+}: { threads: ThreadVM[]; projects: { id: string; name: string }[]; canCreate: boolean; preselectProject: string | null; preselectSubject?: string | null }) {
   const router = useRouter();
   const [selId, setSelId] = useState<string | null>(threads[0]?.id ?? null);
-  const [showNew, setShowNew] = useState(!!preselectProject && canCreate);
+  const [showNew, setShowNew] = useState((!!preselectProject || !!preselectSubject) && canCreate);
   const [reply, setReply] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -33,7 +36,7 @@ export function ClarificationsClient({
 
   // thread-list search + status filter
   const [tq, setTq] = useState("");
-  const [tStatus, setTStatus] = useState<"all" | "open" | "resolved">("all");
+  const [tStatus, setTStatus] = useState<"all" | "open" | "answered" | "resolved">("all");
 
   const selected = useMemo(() => threads.find((t) => t.id === selId) ?? null, [threads, selId]);
   const selPending = selected ? pending[selected.id] ?? [] : [];
@@ -101,7 +104,7 @@ export function ClarificationsClient({
           <div className="space-y-2">
             <Input placeholder="Search threads…" value={tq} onChange={(e) => setTq(e.target.value)} />
             <div className="flex gap-1">
-              {(["all", "open", "resolved"] as const).map((s) => (
+              {(["all", "open", "answered", "resolved"] as const).map((s) => (
                 <button key={s} onClick={() => setTStatus(s)}
                   className={`rounded-lg px-2.5 py-1 text-xs font-semibold capitalize transition ${tStatus === s ? "bg-forest text-white" : "bg-white text-black/55 hover:bg-forest-tint"}`}>
                   {s}
@@ -115,7 +118,7 @@ export function ClarificationsClient({
                 className={`w-full rounded-xl border p-3 text-left transition ${selId === t.id ? "border-forest bg-forest-tint" : "border-black/5 bg-white hover:bg-black/[.02]"}`}>
                 <div className="flex items-center gap-2">
                   <span className="flex-1 truncate font-semibold text-forest-dark">{t.subject}</span>
-                  {t.status === "resolved" && <Badge className="bg-green-100 text-green-800">resolved</Badge>}
+                  <Badge className={STATUS_BADGE[t.status] ?? "bg-black/5 text-black/60"}>{t.status}</Badge>
                 </div>
                 <div className="mt-0.5 truncate text-xs text-black/50">
                   {t.project_name ? `📁 ${t.project_name}` : "🗨 General"} · {t.messages.length} msg · {when(t.updated_at)}
@@ -135,6 +138,7 @@ export function ClarificationsClient({
                   </div>
                 </div>
                 <div className="flex items-center gap-1">
+                  <Badge className={STATUS_BADGE[selected.status] ?? "bg-black/5 text-black/60"}>{selected.status}</Badge>
                   {selected.audience.map((a) => <Badge key={a} className="bg-black/5 text-black/60">{AUD_LABEL[a] ?? a}</Badge>)}
                 </div>
                 <Button size="sm" variant="outline" disabled={busy} onClick={() => toggleResolved(selected)}>
@@ -181,7 +185,7 @@ export function ClarificationsClient({
       )}
 
       {showNew && (
-        <NewThread projects={projects} preselectProject={preselectProject} busy={busy} setBusy={setBusy}
+        <NewThread projects={projects} preselectProject={preselectProject} preselectSubject={preselectSubject} busy={busy} setBusy={setBusy}
           onClose={() => setShowNew(false)} onDone={(id) => { setShowNew(false); setSelId(id); router.refresh(); }} />
       )}
     </div>
@@ -189,10 +193,10 @@ export function ClarificationsClient({
 }
 
 function NewThread({
-  projects, preselectProject, busy, setBusy, onClose, onDone,
-}: { projects: { id: string; name: string }[]; preselectProject: string | null; busy: boolean; setBusy: (b: boolean) => void; onClose: () => void; onDone: (id: string) => void }) {
+  projects, preselectProject, preselectSubject, busy, setBusy, onClose, onDone,
+}: { projects: { id: string; name: string }[]; preselectProject: string | null; preselectSubject?: string | null; busy: boolean; setBusy: (b: boolean) => void; onClose: () => void; onDone: (id: string) => void }) {
   const [projectId, setProjectId] = useState(preselectProject ?? "");
-  const [subject, setSubject] = useState("");
+  const [subject, setSubject] = useState(preselectSubject ?? "");
   const [body, setBody] = useState("");
   const [aud, setAud] = useState<Set<string>>(new Set(["dfo", "range", "admin"]));
   const [nErr, setNErr] = useState<string | null>(null);
