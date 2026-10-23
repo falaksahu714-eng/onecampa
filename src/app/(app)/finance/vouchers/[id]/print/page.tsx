@@ -57,13 +57,13 @@ export default async function VoucherPrintPage({ params }: { params: Promise<{ i
     supabase.from("ranges").select("name").eq("id", v.range_id).maybeSingle(),
     getDivision(v.division_id),
   ]);
-  const [raisedBy, certifiedBy] = await Promise.all([
-    nameOf(supabase, v.raised_by), nameOf(supabase, v.certified_by),
+  const [raisedBy, certifiedBy, passedBy] = await Promise.all([
+    nameOf(supabase, v.raised_by), nameOf(supabase, v.certified_by), nameOf(supabase, v.passed_by),
   ]);
 
-  // statutory certifications on the voucher. The Ranger (RFO, who raises) and the SDO
-  // (who certifies) are the digital signatories — each flips to "DIGITALLY VERIFIED"
-  // once that stage is processed in the system.
+  // statutory certifications on the voucher. The Ranger (RFO, who raises), the SDO
+  // (who certifies) and the DFO (who passes & disburses) are the digital signatories —
+  // each flips to "DIGITALLY VERIFIED" once that stage is processed in the system.
   const certifications = [
     {
       text: "प्रमाणित किया जाता है कि उपरोक्तानुसार कार्य का निरीक्षण मेरे द्वारा किया गया। व्यय जॉबदर एवं कार्य के अनुरूप है।",
@@ -72,6 +72,10 @@ export default async function VoucherPrintPage({ params }: { params: Promise<{ i
     {
       text: "प्रमाणित किया जाता है कि प्रमाणक में दर्शित कार्य का सत्यापन/परीक्षण मेरे द्वारा किया गया। कार्य स्वीकृत राशि एवं व्यय के अनुरूप है।",
       role: "उप वनमंडलाधिकारी", area: "उपवनमंडल", name: certifiedBy, when: v.certified_at,
+    },
+    {
+      text: "प्रमाणित किया जाता है कि उपरोक्त कार्य/व्यय का परीक्षण उपरांत भुगतान हेतु पारित कर स्वीकृति प्रदान की जाती है।",
+      role: "वनमंडलाधिकारी", area: "वनमंडल", name: passedBy, when: v.passed_at,
     },
   ];
 
