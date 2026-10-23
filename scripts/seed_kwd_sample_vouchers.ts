@@ -20,11 +20,13 @@ const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPAB
 (async () => {
   const { data: div } = await db.from("divisions").select("id,code").eq("code", "KWD").maybeSingle();
   if (!div) { console.error("✗ KWD division not found"); process.exit(1); }
-  const { data: rng } = await db.from("ranges").select("id,name").eq("division_id", div.id).order("name").limit(1);
-  const range_id = rng?.[0]?.id;
-  if (!range_id) { console.error("✗ no KWD range"); process.exit(1); }
-  const { data: admin } = await db.from("users").select("id").eq("division_id", div.id).eq("role", "admin").limit(1).maybeSingle();
-  const actor = admin?.id ?? null;
+  // seed into Kawardha Range so the Maker (RFO) + Checker (SDO) test logins are in scope
+  const { data: rng } = await db.from("ranges").select("id,name").eq("division_id", div.id).eq("name", "Kawardha Range").maybeSingle();
+  const range_id = rng?.id;
+  if (!range_id) { console.error("✗ Kawardha Range not found"); process.exit(1); }
+  // raised (verified) by the range_maker (Ranger); left pending the SDO's certification for the demo
+  const { data: maker } = await db.from("users").select("id").eq("division_id", div.id).eq("role", "range_maker").eq("range_id", range_id).maybeSingle();
+  const actor = maker?.id ?? null;
 
   const now = new Date().toISOString();
   const samples = [
@@ -85,7 +87,8 @@ const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPAB
       gst_rate: null, gst_amount: null, tds_rate: null, tds_amount: null,
       total_amount: s.total_amount, net_payable: s.total_amount, amount_words: s.amount_words,
       work_from: s.work_from, work_to: s.work_to,
-      status: "passed", raised_by: actor, raised_at: now, certified_by: actor, certified_at: now, passed_by: actor, passed_at: now,
+      // Ranger-verified only; the SDO certifies in-app to flip the उप वनमंडलाधिकारी box to verified
+      status: "raised", raised_by: actor, raised_at: now, certified_by: null, certified_at: null, passed_by: null, passed_at: null,
       created_at: now,
     });
     if (error) { console.error(`✗ ${challan_no}: ${error.message}`); continue; }

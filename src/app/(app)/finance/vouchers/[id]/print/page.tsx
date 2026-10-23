@@ -61,18 +61,10 @@ export default async function VoucherPrintPage({ params }: { params: Promise<{ i
     nameOf(supabase, v.raised_by), nameOf(supabase, v.certified_by),
   ]);
 
-  // the four statutory certification statements from the paper voucher.
-  // Only the Ranger (RFO, who raises) and SDO (who certifies) are live/digital in the app;
-  // the Forest Guard & Forester lines are signed manually (blank lines).
+  // statutory certifications on the voucher. The Ranger (RFO, who raises) and the SDO
+  // (who certifies) are the digital signatories — each flips to "DIGITALLY VERIFIED"
+  // once that stage is processed in the system.
   const certifications = [
-    {
-      text: "प्रमाणित किया जाता है कि कार्य मेरे द्वारा कराया गया है तथा प्रमाणक में अंकित कार्य की प्रगति, श्रमिकों के नाम एवं सकुनत एवं कार्य दिवस सही है।",
-      role: "वनरक्षक", area: "परिसर", name: null as string | null, when: null as string | null,
-    },
-    {
-      text: "प्रमाणित किया जाता है कि कार्य मेरे मार्ग-दर्शन में कराया गया है। प्रमाणक में दर्शित कार्य का भौतिक सत्यापन मेरे द्वारा किया गया। प्रमाणक में अंकित कार्य, प्रगति, श्रमिकों के नाम एवं सकुनत सही है तथा व्यय जॉबदर के अनुरूप है।",
-      role: "परिक्षेत्र सहायक", area: "वृत्त", name: null as string | null, when: null as string | null,
-    },
     {
       text: "प्रमाणित किया जाता है कि उपरोक्तानुसार कार्य का निरीक्षण मेरे द्वारा किया गया। व्यय जॉबदर एवं कार्य के अनुरूप है।",
       role: "परिक्षेत्र अधिकारी", area: "परिक्षेत्र", name: raisedBy, when: v.raised_at,
