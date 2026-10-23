@@ -47,9 +47,31 @@ export default async function VoucherPrintPage({ params }: { params: Promise<{ i
     supabase.from("ranges").select("name").eq("id", v.range_id).maybeSingle(),
     getDivision(v.division_id),
   ]);
-  const [raisedBy, certifiedBy, passedBy] = await Promise.all([
-    nameOf(supabase, v.raised_by), nameOf(supabase, v.certified_by), nameOf(supabase, v.passed_by),
+  const [raisedBy, certifiedBy] = await Promise.all([
+    nameOf(supabase, v.raised_by), nameOf(supabase, v.certified_by),
   ]);
+
+  // the four statutory certification statements from the paper voucher.
+  // Only the Ranger (RFO, who raises) and SDO (who certifies) are live/digital in the app;
+  // the Forest Guard & Forester lines are signed manually (blank lines).
+  const certifications = [
+    {
+      text: "प्रमाणित किया जाता है कि कार्य मेरे द्वारा कराया गया है तथा प्रमाणक में अंकित कार्य की प्रगति, श्रमिकों के नाम एवं सकुनत एवं कार्य दिवस सही है।",
+      role: "वनरक्षक", area: "परिसर", name: null as string | null, when: null as string | null,
+    },
+    {
+      text: "प्रमाणित किया जाता है कि कार्य मेरे मार्ग-दर्शन में कराया गया है। प्रमाणक में दर्शित कार्य का भौतिक सत्यापन मेरे द्वारा किया गया। प्रमाणक में अंकित कार्य, प्रगति, श्रमिकों के नाम एवं सकुनत सही है तथा व्यय जॉबदर के अनुरूप है।",
+      role: "परिक्षेत्र सहायक", area: "वृत्त", name: null as string | null, when: null as string | null,
+    },
+    {
+      text: "प्रमाणित किया जाता है कि उपरोक्तानुसार कार्य का निरीक्षण मेरे द्वारा किया गया। व्यय जॉबदर एवं कार्य के अनुरूप है।",
+      role: "परिक्षेत्र अधिकारी", area: "परिक्षेत्र", name: raisedBy, when: v.raised_at,
+    },
+    {
+      text: "प्रमाणित किया जाता है कि प्रमाणक में दर्शित कार्य का सत्यापन/परीक्षण मेरे द्वारा किया गया। कार्य स्वीकृत राशि एवं व्यय के अनुरूप है।",
+      role: "उप वनमंडलाधिकारी", area: "उपवनमंडल", name: certifiedBy, when: v.certified_at,
+    },
+  ];
 
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "";
   const qr = await QRCode.toDataURL(`${siteUrl}/status/${v.id}`, { margin: 1, width: 160 });
@@ -172,17 +194,18 @@ export default async function VoucherPrintPage({ params }: { params: Promise<{ i
           <div className="pt-1">Passed for Rs. <u>{fmt(v.total_amount)}</u>.</div>
         </div>
 
-        {/* signature blocks with digital verified stamps */}
-        <div className="mt-8 grid grid-cols-3 gap-4 text-center text-[11px]">
-          {[
-            { role: "Range Officer (RFO)", label: "Maker", name: raisedBy, when: v.raised_at },
-            { role: "Sub-Div. Officer (SDO)", label: "Checker", name: certifiedBy, when: v.certified_at },
-            { role: "Divisional Forest Officer (DFO)", label: "Passed & Disbursed", name: passedBy, when: v.passed_at },
-          ].map((s) => (
-            <div key={s.role} className="flex flex-col items-center">
-              <VerifiedStamp name={s.name} role={s.role} when={s.when} />
-              <div className="font-semibold">{s.role}</div>
-              <div className="text-[9px] text-black/55">{s.label}</div>
+        {/* statutory certifications (प्रमाणीकरण) — Ranger & SDO are digitally verified, others signed manually */}
+        <div className="mt-6 space-y-5 text-[12px] leading-relaxed">
+          {certifications.map((c, i) => (
+            <div key={i} className="break-inside-avoid">
+              <p className="text-justify">{c.text}</p>
+              <div className="ml-auto mt-2 w-60 text-center">
+                {c.name && c.when
+                  ? <VerifiedStamp name={c.name} role={c.role} when={c.when} />
+                  : <div className="mb-7 border-b border-black/50" />}
+                <div className="font-semibold">{c.role}</div>
+                <div className="text-[11px] text-black/70">{c.area} ___________________</div>
+              </div>
             </div>
           ))}
         </div>
