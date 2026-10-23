@@ -40,7 +40,8 @@ async function outOfScope(s: Session, v: { division_id: string }): Promise<boole
 
 export interface VoucherPayload {
   project_id?: string | null; subproject_id?: string | null; work_id?: string | null; project_name?: string | null;
-  payee_name: string; payee_contact?: string | null;
+  head_of_service?: string | null; narrative?: string | null;
+  payee_name?: string | null; payee_contact?: string | null;
   work_from?: string | null; work_to?: string | null;
   particulars: VoucherParticular[]; labour_mandays?: number | null; labour_rate?: number | null; labour_amount?: number | null;
   gst_rate?: number | null; gst_amount?: number | null; tds_rate?: number | null; tds_amount?: number | null;
@@ -57,7 +58,6 @@ export async function raiseVoucher(payload: VoucherPayload): Promise<ActionResul
   const s = await requireSession();
   if (!(s.role === "range_maker" || s.role === "dfo" || s.role === "admin" || s.role === "super_admin"))
     return { ok: false, error: "You cannot raise vouchers." };
-  if (!payload.payee_name?.trim()) return { ok: false, error: "Payee is required." };
 
   let activeDiv: string;
   try { activeDiv = await requireActiveDivision(s); }
@@ -79,7 +79,8 @@ export async function raiseVoucher(payload: VoucherPayload): Promise<ActionResul
     division_id: activeDiv, range_id,
     project_id: payload.project_id || null, subproject_id: payload.subproject_id || null, work_id: payload.work_id || null,
     project_name: payload.project_name || null,
-    payee_name: payload.payee_name.trim(), payee_contact: payload.payee_contact || null,
+    head_of_service: payload.head_of_service || null, narrative: payload.narrative || null,
+    payee_name: payload.payee_name?.trim() || null, payee_contact: payload.payee_contact || null,
     work_from: payload.work_from || null, work_to: payload.work_to || null,
     particulars: payload.particulars || [],
     labour_mandays: payload.labour_mandays ?? null, labour_rate: payload.labour_rate ?? null, labour_amount: payload.labour_amount ?? null,
@@ -115,7 +116,8 @@ export async function editVoucher(id: string, payload: VoucherPayload): Promise<
   const { error } = await db().from("vouchers").update({
     project_id: payload.project_id || null, subproject_id: payload.subproject_id || null, work_id: payload.work_id || null,
     project_name: payload.project_name || null,
-    payee_name: payload.payee_name.trim(), payee_contact: payload.payee_contact || null,
+    head_of_service: payload.head_of_service || null, narrative: payload.narrative || null,
+    payee_name: payload.payee_name?.trim() || null, payee_contact: payload.payee_contact || null,
     work_from: payload.work_from || null, work_to: payload.work_to || null,
     particulars: payload.particulars || [], labour_mandays: payload.labour_mandays ?? null,
     labour_rate: payload.labour_rate ?? null, labour_amount: payload.labour_amount ?? null,

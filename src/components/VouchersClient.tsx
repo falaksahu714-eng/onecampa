@@ -18,6 +18,7 @@ interface Prefill { project_id: string; subproject_id: string | null; work_id: s
 interface Voucher {
   id: string; challan_no: string; status: string; payee_name: string; total_amount: number;
   project_name: string | null; range_id: string;
+  head_of_service?: string | null; narrative?: string | null;
   project_id: string | null; subproject_id: string | null; work_id: string | null;
   payee_contact: string | null; work_from: string | null; work_to: string | null;
   particulars: VoucherParticular[]; labour_mandays: number | null; labour_rate: number | null; labour_amount: number | null;
@@ -266,7 +267,7 @@ export function VouchersClient({
                     )}
                   </div>
                   <div className="text-xs text-black/50">
-                    {v.payee_name}
+                    {v.payee_name || (v.narrative ? v.narrative.split("\n")[0].slice(0, 60) : "—")}
                     {v.return_remark ? <span className={v.status === "cancelled" ? "text-slate-600" : "text-red-600"}> · {v.status === "cancelled" ? "cancelled" : "returned"}: {v.return_remark}</span> : ""}
                   </div>
                 </div>
@@ -381,6 +382,10 @@ function Builder({
     } finally { setSavingVendor(false); }
   }
 
+  const [head, setHead] = useState(initial?.head_of_service ?? "");
+  const [narrative, setNarrative] = useState(initial?.narrative ?? "");
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteText, setPasteText] = useState("");
   const [from, setFrom] = useState(initial?.work_from ?? todayISO());
   const [to, setTo] = useState(initial?.work_to ?? todayISO());
   const [rangeSel, setRangeSel] = useState("");
@@ -432,15 +437,46 @@ function Builder({
     }));
   }
 
+  // prefill case (opened from a project row): auto-fill Head of Service once on mount
+  useEffect(() => {
+    if (projectId && !head) { const np = picker.find((p) => p.id === projectId); if (np) setHead(np.name); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // picking a project auto-fills Head of Service from the project name (editable)
+  function selectProject(id: string) {
+    setProjectId(id); setSubId(""); setWorkId("");
+    const np = picker.find((p) => p.id === id);
+    setHead(np ? np.name : "");
+  }
+
+  // paste rows from Excel/CSV: each line → a particular (tab- or comma-separated)
+  function parsePaste() {
+    const num = (x?: string) => { const n = parseFloat((x || "").replace(/[₹,\s]/g, "")); return Number.isFinite(n) ? n : null; };
+    const lines = pasteText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const parsed: VoucherParticular[] = lines.map((line, idx) => {
+      const cols = line.split(line.includes("\t") ? "\t" : ",").map((c) => c.trim());
+      let desc = cols[0] || "", qty: number | null = null, unit: string | null = null, rate: number | null = null, amount = 0;
+      if (cols.length >= 5) { qty = num(cols[1]); unit = cols[2] || null; rate = num(cols[3]); amount = num(cols[4]) || 0; }
+      else if (cols.length === 4) { qty = num(cols[1]); rate = num(cols[2]); amount = num(cols[3]) || 0; }
+      else if (cols.length === 3) { qty = num(cols[1]); rate = num(cols[2]); amount = 0; }
+      else if (cols.length === 2) { amount = num(cols[1]) || 0; }
+      if (!amount && qty != null && rate != null) amount = qty * rate;
+      return { sno: idx + 1, desc, qty, unit, rate, amount };
+    });
+    if (!parsed.length) return;
+    setRows((rs) => ((rs.length === 1 && !rs[0].desc && !rs[0].amount) ? parsed : [...rs, ...parsed]));
+    setPasteText(""); setPasteOpen(false);
+  }
+
   async function save() {
-    if (!payee.trim()) { toast.error("Payee is required."); return; }
     if (needsRange && !rangeSel) { toast.error("Please select a range for this voucher."); return; }
     setBusy(true);
     const particulars = rows.filter((r) => r.desc || r.amount).map((r, i) => ({ ...r, sno: i + 1, amount: Number(r.amount) || 0 }));
     const payload = {
       project_id: projectId || null, subproject_id: subId || null, work_id: workId || null,
-      project_name: proj?.name ?? null,
-      payee_name: payee, payee_contact: contact || null, work_from: from || null, work_to: to || null,
+      project_name: proj?.name ?? null, head_of_service: head || null, narrative: narrative || null,
+      payee_name: payee || null, payee_contact: contact || null, work_from: from || null, work_to: to || null,
       particulars, labour_mandays: parseFloat(mandays) || null, labour_rate: parseFloat(wage) || null,
       labour_amount: labourAmount || null,
       gst_rate: parseFloat(gstRate) || null, gst_amount: gstAmount || null,
@@ -456,30 +492,6 @@ function Builder({
   return (
     <Modal open onClose={onClose} title={initial ? `Edit ${initial.challan_no}` : "New Voucher (IX-59)"} wide>
       <div className="space-y-3">
-        <div className="rounded-xl border border-forest/30 bg-forest-tint/60 px-4 py-3">
-          <div className="mb-1 text-xs font-bold uppercase tracking-wide text-forest-dark">Paid to</div>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Payee name *"><Input value={payee} onChange={(e) => setPayee(e.target.value)} placeholder="e.g. Kuwar Singh" /></Field>
-            <Field label="Contact / Aadhaar last-4"><Input value={contact} onChange={(e) => setContact(e.target.value)} /></Field>
-          </div>
-          {vendorList.length > 0 && (
-            <div className="mt-2">
-              <Field label="…or choose a saved vendor / payee">
-                <Select value={vendorList.find((v) => v.name.toLowerCase() === payee.trim().toLowerCase())?.id ?? ""}
-                  onChange={(e) => pickVendor(e.target.value)}>
-                  <option value="">— pick from vendor list, or type above —</option>
-                  {vendorList.map((v) => <option key={v.id} value={v.id}>{v.name}{v.phone ? ` · ${v.phone}` : ""}</option>)}
-                </Select>
-              </Field>
-            </div>
-          )}
-          {payee.trim() && !payeeMatches(payee) && (
-            <button type="button" onClick={saveAsVendor} disabled={savingVendor}
-              className="mt-2 text-xs font-semibold text-forest hover:underline disabled:opacity-50">
-              {savingVendor ? "Saving…" : `＋ Save "${payee.trim()}" to the vendor list for next time`}
-            </button>
-          )}
-        </div>
         {needsRange && (
           <Field label="Range * (you are division-level, choose the range)">
             <Select value={rangeSel} onChange={(e) => setRangeSel(e.target.value)}>
@@ -488,15 +500,11 @@ function Builder({
             </Select>
           </Field>
         )}
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Work from"><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
-          <Field label="to"><Input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
-        </div>
 
         <div>
           <div className="mb-1 text-xs font-semibold text-black/60">Link to Project / Subproject / Work</div>
           <div className="grid grid-cols-3 gap-3">
-            <Select value={projectId} onChange={(e) => { setProjectId(e.target.value); setSubId(""); setWorkId(""); }}>
+            <Select value={projectId} onChange={(e) => selectProject(e.target.value)}>
               <option value="">— unmapped —</option>
               {picker.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </Select>
@@ -511,8 +519,57 @@ function Builder({
           </div>
         </div>
 
+        <Field label="Head of Service (auto-filled from the project — editable)">
+          <Input value={head} onChange={(e) => setHead(e.target.value)} placeholder="e.g. State CAMPA — Damgarh Nala…" />
+        </Field>
+
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Work from"><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
+          <Field label="to"><Input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
+        </div>
+
+        {/* voucher content: the narrative names the payee and describes the work, as on the real IX-59 */}
+        <div className="rounded-xl border border-forest/30 bg-forest-tint/50 px-4 py-3">
+          <div className="mb-1 text-xs font-bold uppercase tracking-wide text-forest-dark">Voucher content</div>
+          <Field label="Narrative (printed above the particulars — name the payee & describe the work)">
+            <textarea value={narrative} onChange={(e) => setNarrative(e.target.value)} rows={3}
+              className="w-full rounded-lg border border-black/10 px-3 py-2 text-sm outline-none focus:border-forest focus:ring-2 focus:ring-forest/20"
+              placeholder="e.g. राशि भुगतान किया गया GEETA AROGYA AGENCY … के बिल क्रं 0519 दिनांक 02.06.2026 के द्वारा …" />
+          </Field>
+          <div className="mt-2 grid grid-cols-2 gap-3">
+            <Field label="Paid to (name, for the list)"><Input value={payee} onChange={(e) => setPayee(e.target.value)} placeholder="e.g. Kuwar Singh / M/s …" /></Field>
+            {vendorList.length > 0 && (
+              <Field label="…or pick a saved vendor / payee">
+                <Select value={vendorList.find((v) => v.name.toLowerCase() === payee.trim().toLowerCase())?.id ?? ""} onChange={(e) => pickVendor(e.target.value)}>
+                  <option value="">— pick from list —</option>
+                  {vendorList.map((v) => <option key={v.id} value={v.id}>{v.name}{v.phone ? ` · ${v.phone}` : ""}</option>)}
+                </Select>
+              </Field>
+            )}
+          </div>
+          {payee.trim() && !payeeMatches(payee) && (
+            <button type="button" onClick={saveAsVendor} disabled={savingVendor} className="mt-2 text-xs font-semibold text-forest hover:underline disabled:opacity-50">
+              {savingVendor ? "Saving…" : `＋ Save "${payee.trim()}" to the vendor list`}
+            </button>
+          )}
+        </div>
+
         <div>
-          <div className="mb-1 text-xs font-semibold text-black/60">Particulars</div>
+          <div className="mb-1 flex items-center justify-between">
+            <span className="text-xs font-semibold text-black/60">Particulars</span>
+            <button type="button" onClick={() => setPasteOpen((o) => !o)} className="text-xs font-semibold text-forest hover:underline">📋 Paste from Excel/CSV</button>
+          </div>
+          {pasteOpen && (
+            <div className="mb-2 rounded-lg border border-black/10 bg-black/[0.02] p-2">
+              <textarea value={pasteText} onChange={(e) => setPasteText(e.target.value)} rows={3}
+                className="w-full rounded border border-black/10 px-2 py-1.5 font-mono text-xs outline-none focus:border-forest"
+                placeholder={"Paste rows — tab or comma separated:\nDescription\tQty\tUnit\tRate\tAmount\nFirst Aid Box\t115\tNos\t2169.50\t249492.50"} />
+              <div className="mt-1 flex justify-end gap-2">
+                <button type="button" onClick={() => { setPasteText(""); setPasteOpen(false); }} className="text-xs text-black/50 hover:underline">Cancel</button>
+                <Button size="sm" onClick={parsePaste} disabled={!pasteText.trim()}>Add rows</Button>
+              </div>
+            </div>
+          )}
           <div className="space-y-1">
             {rows.map((r, i) => (
               <div key={i} className="grid grid-cols-[1fr_60px_60px_70px_90px_24px] items-center gap-1">

@@ -90,7 +90,9 @@ export default async function VoucherPrintPage({ params }: { params: Promise<{ i
           <div><b>Voucher No.</b> {v.challan_no}</div>
           <div><b>Date</b> {dstr(v.raised_at || v.created_at)}</div>
         </div>
-        <div className="mt-1"><b>Head of Service</b> — <span className="inline-block min-w-[300px] border-b border-dotted border-black/50">&nbsp;</span></div>
+        <div className="mt-1"><b>Head of Service</b> — {v.head_of_service || <span className="inline-block min-w-[300px] border-b border-dotted border-black/50">&nbsp;</span>}</div>
+
+        {v.narrative && <div className="mt-3 whitespace-pre-wrap text-[12px] leading-relaxed">{v.narrative}</div>}
 
         {/* PARTICULARS | AMOUNT */}
         <table className="mt-3 w-full border-collapse text-[12px]">
@@ -125,14 +127,18 @@ export default async function VoucherPrintPage({ params }: { params: Promise<{ i
           </tbody>
         </table>
 
-        {((v.gst_amount ?? 0) > 0 || (v.tds_amount ?? 0) > 0) && (
-          <div className="mt-2 ml-auto w-64 text-[12px]">
-            <div className="flex justify-between"><span>Gross total</span><span>{fmt(v.total_amount)}</span></div>
-            {(v.gst_amount ?? 0) > 0 && <div className="flex justify-between"><span>Less GST{v.gst_rate ? ` @ ${v.gst_rate}%` : ""}</span><span>− {fmt(v.gst_amount)}</span></div>}
-            {(v.tds_amount ?? 0) > 0 && <div className="flex justify-between"><span>Less TDS{v.tds_rate ? ` @ ${v.tds_rate}%` : ""}</span><span>− {fmt(v.tds_amount)}</span></div>}
-            <div className="mt-0.5 flex justify-between border-t border-black/40 pt-0.5 font-bold"><span>Net payable</span><span>{fmt(v.net_payable ?? v.total_amount)}</span></div>
-          </div>
-        )}
+        {((v.gst_amount ?? 0) > 0 || (v.tds_amount ?? 0) > 0) && (() => {
+          // GST is "added" (vendor/material bill) when net ≈ goods + gst − tds; otherwise it's a deduction
+          const gstAdditive = Math.round(Number(v.net_payable ?? 0)) === Math.round(Number(v.total_amount) + Number(v.gst_amount || 0) - Number(v.tds_amount || 0));
+          return (
+            <div className="mt-2 ml-auto w-64 text-[12px]">
+              <div className="flex justify-between"><span>{gstAdditive ? "Sub-total (goods)" : "Gross total"}</span><span>{fmt(v.total_amount)}</span></div>
+              {(v.gst_amount ?? 0) > 0 && <div className="flex justify-between"><span>{gstAdditive ? "Add GST" : "Less GST"}{v.gst_rate ? ` @ ${v.gst_rate}%` : ""}</span><span>{gstAdditive ? "+ " : "− "}{fmt(v.gst_amount)}</span></div>}
+              {(v.tds_amount ?? 0) > 0 && <div className="flex justify-between"><span>Less TDS{v.tds_rate ? ` @ ${v.tds_rate}%` : ""}</span><span>− {fmt(v.tds_amount)}</span></div>}
+              <div className="mt-0.5 flex justify-between border-t border-black/40 pt-0.5 font-bold"><span>Net payable</span><span>{fmt(v.net_payable ?? v.total_amount)}</span></div>
+            </div>
+          );
+        })()}
 
         {/* statutory certification block */}
         <div className="mt-4 space-y-2 text-[12px] leading-relaxed">
