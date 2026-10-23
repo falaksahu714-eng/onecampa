@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { SESSION_COOKIE, cookieOptions, verifySession, type Session } from "@/lib/session";
@@ -16,13 +17,14 @@ export function isGlobalDivisionRole(role: Role): boolean {
   return role === "super_admin" || isExec(role);
 }
 
-/** Current session from the signed cookie, or null. */
-export async function getSession(): Promise<Session | null> {
+/** Current session from the signed cookie, or null. Request-cached so repeated
+ *  getSession() calls within one request verify the JWT only once. */
+export const getSession = cache(async (): Promise<Session | null> => {
   const store = await cookies();
   const token = store.get(SESSION_COOKIE)?.value;
   if (!token) return null;
   return verifySession(token);
-}
+});
 
 /** Require a session; redirect to /login otherwise. */
 export async function requireSession(): Promise<Session> {
@@ -60,21 +62,21 @@ export const requireProfile = requireSession;
  * - Maker (RFO)        → their single range
  * - Checker (SDO)      → ALL ranges in their sub-division (an SDO oversees 2-3 ranges)
  */
-export async function scopeRangeIds(session: Session | null): Promise<string[] | null> {
+export const scopeRangeIds = cache(async (session: Session | null): Promise<string[] | null> => {
   if (!session) return [];
   if (session.role === "super_admin" || session.role === "admin" || session.role === "dfo" || isExec(session.role)) return null;
   if (session.role === "range_maker") return session.range_id ? [session.range_id] : [];
-  // range_checker → sub-division's ranges
+  // range_checker → ALL ranges in their sub-division. One query (all ranges in the division),
+  // then filter by the checker's own sub-division — avoids the previous two-round-trip lookup.
   if (session.role === "range_checker") {
     if (!session.range_id) return [];
-    const supabase = db();
-    const { data: r } = await supabase.from("ranges").select("sub_division_id").eq("id", session.range_id).maybeSingle();
-    if (!r?.sub_division_id) return [session.range_id];
-    const { data: rs } = await supabase.from("ranges").select("id").eq("sub_division_id", r.sub_division_id);
-    return (rs ?? []).map((x: any) => x.id);
+    const { data: ranges } = await db().from("ranges").select("id,sub_division_id").eq("division_id", session.division_id ?? "");
+    const mine = (ranges ?? []).find((r: any) => r.id === session.range_id);
+    if (!mine?.sub_division_id) return [session.range_id];
+    return (ranges ?? []).filter((r: any) => r.sub_division_id === mine.sub_division_id).map((r: any) => r.id);
   }
   return [];
-}
+});
 
 /**
  * The division a request operates against.

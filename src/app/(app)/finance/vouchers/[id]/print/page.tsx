@@ -14,6 +14,22 @@ async function nameOf(supabase: ReturnType<typeof db>, id: string | null) {
   return data?.full_name ?? null;
 }
 
+const dstr = (x: string | null | undefined) => (x ? new Date(x).toLocaleDateString("en-IN") : "____________");
+
+/** Digital "verified" stamp shown once a stage (raise/certify/pass) is processed in the system. */
+function VerifiedStamp({ name, role, when }: { name: string | null; role: string; when: string | null }) {
+  if (!name || !when) {
+    return <div className="mb-8 border-b border-black/50" />;
+  }
+  return (
+    <div className="mb-2 inline-block -rotate-3 rounded-md border-2 border-emerald-600 px-2 py-1 leading-tight text-emerald-700">
+      <div className="text-[8px] font-bold tracking-wider">✓ DIGITALLY VERIFIED</div>
+      <div className="text-[10px] font-semibold text-emerald-800">{name}</div>
+      <div className="text-[7.5px]">{role} · {new Date(when).toLocaleString("en-IN")}</div>
+    </div>
+  );
+}
+
 export default async function VoucherPrintPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const session = await requireSession();
@@ -38,66 +54,74 @@ export default async function VoucherPrintPage({ params }: { params: Promise<{ i
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "";
   const qr = await QRCode.toDataURL(`${siteUrl}/status/${v.id}`, { margin: 1, width: 160 });
   const particulars: VoucherParticular[] = Array.isArray(v.particulars) ? v.particulars : [];
+  const cancelled = v.status === "cancelled";
 
   return (
     <main className="min-h-screen bg-gray-100 p-6">
       <PrintButton />
-      <div className="print-sheet mx-auto max-w-[800px] bg-white p-10 text-[13px] text-black shadow" style={{ fontFamily: "serif" }}>
-        <div className="text-center">
-          <div className="text-lg font-bold">Form IX-59 · मजदूरी भुगतान पत्रक (Voucher)</div>
-          <div className="text-sm">{forestDivisionLabel(division)} · {rng?.name ?? ""}</div>
-        </div>
-
-        <div className="mt-3 rounded border border-black/40 px-3 py-2 text-center">
-          <span className="text-[11px] uppercase tracking-wide text-black/60">Paid to</span>
-          <div className="text-base font-bold">{v.payee_name}{v.payee_contact ? ` (${v.payee_contact})` : ""}</div>
-        </div>
-        <hr className="my-3 border-black/40" />
-
-        <div className="flex justify-between">
-          <div>
-            <div><b>Voucher No:</b> {v.challan_no}</div>
-            <div><b>Work period:</b> {v.work_from ?? "—"} to {v.work_to ?? "—"}</div>
-            {v.project_name && <div><b>Project:</b> {v.project_name}</div>}
+      <div className="print-sheet relative mx-auto max-w-[800px] bg-white p-10 text-[13px] text-black shadow" style={{ fontFamily: "serif" }}>
+        {cancelled && (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+            <span className="-rotate-12 rounded border-4 border-red-500/60 px-6 py-2 text-5xl font-extrabold tracking-widest text-red-500/40">CANCELLED</span>
           </div>
+        )}
+
+        {/* top: IX-59 marker + QR */}
+        <div className="flex items-start justify-between">
           <div className="text-center">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={qr} alt="status QR" width={110} height={110} />
-            <div className="text-[9px]">Scan for live status</div>
+            <img src={qr} alt="status QR" width={84} height={84} />
+            <div className="text-[8px]">Scan to verify</div>
+          </div>
+          <div className="text-right text-[11px] leading-tight">
+            <div className="font-bold">IX-59</div>
+            <div>For Eng.</div>
           </div>
         </div>
 
+        {/* heading */}
+        <div className="-mt-10 text-center">
+          <div className="text-lg font-bold tracking-wide">FOREST DEPARTMENT</div>
+          <div className="text-base font-semibold">{forestDivisionLabel(division).toUpperCase()} {rng?.name ? `· ${rng.name}` : ""}</div>
+        </div>
+
+        {/* voucher no / date / head of service */}
+        <div className="mt-5 flex justify-between">
+          <div><b>Voucher No.</b> {v.challan_no}</div>
+          <div><b>Date</b> {dstr(v.raised_at || v.created_at)}</div>
+        </div>
+        <div className="mt-1"><b>Head of Service</b> — <span className="inline-block min-w-[300px] border-b border-dotted border-black/50">&nbsp;</span></div>
+        <div className="mt-1"><b>Paid to:</b> {v.payee_name}{v.payee_contact ? ` (${v.payee_contact})` : ""}</div>
+
+        {/* PARTICULARS | AMOUNT */}
         <table className="mt-3 w-full border-collapse text-[12px]">
           <thead>
             <tr>
-              {["S.No", "Description", "Qty", "Unit", "Rate ₹", "Amount ₹"].map((h) => (
-                <th key={h} className="border border-black/50 px-2 py-1 text-left">{h}</th>
-              ))}
+              <th className="w-[75%] border border-black/60 px-2 py-1 text-center">PARTICULARS</th>
+              <th className="border border-black/60 px-2 py-1 text-center">AMOUNT ₹</th>
             </tr>
           </thead>
           <tbody>
             {particulars.map((p, i) => (
               <tr key={i}>
-                <td className="border border-black/50 px-2 py-1">{i + 1}</td>
-                <td className="border border-black/50 px-2 py-1">{p.desc}</td>
-                <td className="border border-black/50 px-2 py-1 text-right">{p.qty ?? ""}</td>
-                <td className="border border-black/50 px-2 py-1">{p.unit ?? ""}</td>
-                <td className="border border-black/50 px-2 py-1 text-right">{p.rate ?? ""}</td>
-                <td className="border border-black/50 px-2 py-1 text-right">{fmt(p.amount)}</td>
+                <td className="border border-black/60 px-2 py-1">
+                  {i + 1}. {p.desc}
+                  {(p.qty || p.rate) ? <span className="text-black/60"> {" "}({p.qty ?? "—"} {p.unit ?? ""} @ ₹{p.rate ?? "—"})</span> : null}
+                </td>
+                <td className="border border-black/60 px-2 py-1 text-right">{fmt(p.amount)}</td>
               </tr>
             ))}
             {(v.labour_amount ?? 0) > 0 && (
               <tr>
-                <td className="border border-black/50 px-2 py-1"></td>
-                <td className="border border-black/50 px-2 py-1" colSpan={4}>
-                  Labour (श्रमिक) = {v.labour_mandays} मा.दि. @ ₹{v.labour_rate}
-                </td>
-                <td className="border border-black/50 px-2 py-1 text-right">{fmt(v.labour_amount)}</td>
+                <td className="border border-black/60 px-2 py-1">Labour (श्रमिक) = {v.labour_mandays} मा.दि. @ ₹{v.labour_rate}</td>
+                <td className="border border-black/60 px-2 py-1 text-right">{fmt(v.labour_amount)}</td>
               </tr>
             )}
+            {/* pad for the tall blank bill body */}
+            <tr><td className="h-16 border border-black/60 px-2 py-1 align-top">&nbsp;</td><td className="border border-black/60 px-2 py-1">&nbsp;</td></tr>
             <tr className="font-bold">
-              <td className="border border-black/50 px-2 py-1 text-right" colSpan={5}>Total</td>
-              <td className="border border-black/50 px-2 py-1 text-right">{fmt(v.total_amount)}</td>
+              <td className="border border-black/60 px-2 py-1 text-right">Total</td>
+              <td className="border border-black/60 px-2 py-1 text-right">{fmt(v.total_amount)}</td>
             </tr>
           </tbody>
         </table>
@@ -111,30 +135,48 @@ export default async function VoucherPrintPage({ params }: { params: Promise<{ i
           </div>
         )}
 
-        <div className="mt-2 text-[12px]"><b>Amount in words:</b> {v.amount_words}</div>
+        {/* statutory certification block */}
+        <div className="mt-4 space-y-2 text-[12px] leading-relaxed">
+          <div>
+            Certified that the measurement on which the entries in this bill are based were made by{" "}
+            <u>{certifiedBy ?? "____________"}</u> (Name) <u>SDO</u> (Rank) on <u>{dstr(v.certified_at)}</u> (Date)
+            and recorded at page <span className="border-b border-dotted border-black/50">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span> of Register No. <span className="border-b border-dotted border-black/50">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>.
+          </div>
+          <div>Received the above amount of Rs. <u>{v.amount_words}</u></div>
+          <div className="pt-1">This amount of Rs. <u>{fmt(v.total_amount)}</u> has been disbursed by me.</div>
+          <div className="pt-1">Passed for Rs. <u>{fmt(v.total_amount)}</u>.</div>
+        </div>
 
-        <div className="mt-10 grid grid-cols-3 gap-4 text-center text-[11px]">
+        {/* signature blocks with digital verified stamps */}
+        <div className="mt-8 grid grid-cols-3 gap-4 text-center text-[11px]">
           {[
-            { role: "Range Officer (Maker)", name: raisedBy, when: v.raised_at },
-            { role: "SDO (Checker · Certified)", name: certifiedBy, when: v.certified_at },
-            { role: "DFO (Passed & Disbursed)", name: passedBy, when: v.passed_at },
+            { role: "Range Officer (RFO)", label: "Maker", name: raisedBy, when: v.raised_at },
+            { role: "Sub-Div. Officer (SDO)", label: "Checker", name: certifiedBy, when: v.certified_at },
+            { role: "Divisional Forest Officer (DFO)", label: "Passed & Disbursed", name: passedBy, when: v.passed_at },
           ].map((s) => (
-            <div key={s.role}>
-              <div className="mb-8 border-b border-black/50" />
-              <div className="font-semibold">{s.name ?? "—"}</div>
-              <div>{s.role}</div>
-              {s.when && <div className="text-[9px] text-black/50">{new Date(s.when).toLocaleDateString("en-IN")}</div>}
+            <div key={s.role} className="flex flex-col items-center">
+              <VerifiedStamp name={s.name} role={s.role} when={s.when} />
+              <div className="font-semibold">{s.role}</div>
+              <div className="text-[9px] text-black/55">{s.label}</div>
             </div>
           ))}
         </div>
 
-        {v.bank_paid && (
+        {cancelled && (
+          <div className="mt-4 rounded border border-red-500 bg-red-50 px-3 py-1.5 text-center text-[11px] text-red-700">
+            ⊘ <b>Cancelled</b>{v.return_remark ? ` · ${v.return_remark}` : ""}
+          </div>
+        )}
+        {v.bank_paid && !cancelled && (
           <div className="mt-3 rounded border border-emerald-500 bg-emerald-50 px-3 py-1.5 text-center text-[11px] text-emerald-800">
             💳 <b>Paid in bank</b>{v.bank_ref ? ` · UTR/Ref: ${v.bank_ref}` : ""}{v.bank_paid_at ? ` · ${new Date(v.bank_paid_at).toLocaleDateString("en-IN")}` : ""}
           </div>
         )}
 
-        <div className="mt-4 text-center text-[10px] text-black/50">
+        <div className="mt-4 text-[9px] italic text-black/50">
+          If it is impracticable to mark measurements, a remark to this effect specifying the reasons should be recorded.
+        </div>
+        <div className="mt-1 text-center text-[10px] text-black/50">
           Status: {v.status.toUpperCase()} · Verify live at {siteUrl}/status/{v.id}
         </div>
       </div>

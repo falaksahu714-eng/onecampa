@@ -10,7 +10,7 @@ export default async function TrackerPage() {
   const divisionId = (await activeDivisionId(session)) ?? "";
   const rids = await scopeRangeIds(session); // range roles → own range(s)
 
-  let projQ = supabase.from("projects").select("id,name").eq("division_id", divisionId).order("created_at");
+  let projQ = supabase.from("projects").select("id,name").eq("division_id", divisionId).eq("archived", false).order("created_at");
   if (rids) projQ = projQ.in("range_id", rids);
   const { data: projects } = await projQ;
   const pids = (projects ?? []).map((p: any) => p.id);

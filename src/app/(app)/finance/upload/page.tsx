@@ -1,11 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { PDFDocument } from "pdf-lib";
-import { Button, Card } from "@/components/ui";
+import { Button, Card, Select } from "@/components/ui";
 import { fmtL } from "@/lib/utils";
-import { importExtracted } from "./actions";
+import { importExtracted, listActiveProjects, type ImportStatus } from "./actions";
 import { mergeProjects } from "@/lib/extract-merge";
 import type { ExtractResult, ExtractedProject } from "@/lib/gemini";
 
@@ -19,6 +19,16 @@ export default function UploadPage() {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [result, setResult] = useState<(ExtractResult & { file_name?: string }) | null>(null);
+  const [importType, setImportType] = useState<ImportStatus>("fresh");
+  const [supersedesId, setSupersedesId] = useState("");
+  const [projectOpts, setProjectOpts] = useState<{ id: string; name: string; year: string | null }[]>([]);
+
+  // load the division's active projects the first time "Revised" is chosen (for the supersede picker)
+  useEffect(() => {
+    if (importType === "revised" && projectOpts.length === 0) {
+      listActiveProjects().then(setProjectOpts).catch(() => {});
+    }
+  }, [importType, projectOpts.length]);
 
   async function extractBatch(bytes: Uint8Array): Promise<ExtractedProject[]> {
     const fd = new FormData();
@@ -62,10 +72,12 @@ export default function UploadPage() {
 
   async function doImport() {
     if (!result) return;
+    if (importType === "revised" && !supersedesId) { setErr("Choose which existing project this upload revises."); return; }
     setBusy(true); setErr(null);
     try {
-      const r = await importExtracted(result.projects, result.file_name);
-      setStatus(`✅ Imported ${r.imported} project(s)${r.skipped ? `, skipped ${r.skipped} duplicate(s)` : ""}.`);
+      const r = await importExtracted(result.projects, result.file_name, importType, importType === "revised" ? supersedesId : null);
+      const sup = importType === "revised" ? " · superseded the selected project" : "";
+      setStatus(`✅ Imported ${r.imported} project(s)${r.skipped ? `, skipped ${r.skipped} duplicate(s)` : ""}${sup}.`);
       setResult(null);
       setTimeout(() => router.push("/finance/projects"), 900);
     } catch (e: any) { setErr(e.message); }
@@ -111,9 +123,33 @@ export default function UploadPage() {
           <div className="mb-3 flex items-center justify-between">
             <h2 className="font-bold text-forest-dark">Preview · {result.projects.length} project(s) · {fmtL(totalAmount)}</h2>
             <div className="flex gap-2">
-              <Button onClick={doImport} disabled={busy}>{busy ? "Importing…" : "✅ Import all"}</Button>
+              <Button onClick={doImport} disabled={busy}>{busy ? "Importing…" : importType === "revised" ? "♻ Import as revised" : "✅ Import all"}</Button>
               <Button variant="outline" onClick={() => setResult(null)}>Discard</Button>
             </div>
+          </div>
+
+          <div className="mb-4 rounded-xl border border-black/10 bg-black/[0.02] p-3">
+            <div className="mb-2 flex flex-wrap gap-4 text-sm">
+              <label className="flex cursor-pointer items-center gap-2">
+                <input type="radio" name="importType" checked={importType === "fresh"} onChange={() => setImportType("fresh")} />
+                <span className="font-semibold text-forest-dark">Fresh project</span>
+                <span className="text-xs text-black/45">— new, independent import</span>
+              </label>
+              <label className="flex cursor-pointer items-center gap-2">
+                <input type="radio" name="importType" checked={importType === "revised"} onChange={() => setImportType("revised")} />
+                <span className="font-semibold text-forest-dark">Revised</span>
+                <span className="text-xs text-black/45">— supersedes an existing project</span>
+              </label>
+            </div>
+            {importType === "revised" && (
+              <div>
+                <div className="mb-1 text-xs font-semibold text-black/60">Which project does this revise? (it will be archived)</div>
+                <Select value={supersedesId} onChange={(e) => setSupersedesId(e.target.value)}>
+                  <option value="">— select the project being revised —</option>
+                  {projectOpts.map((p) => <option key={p.id} value={p.id}>{p.name}{p.year ? ` · ${p.year}` : ""}</option>)}
+                </Select>
+              </div>
+            )}
           </div>
           <div className="space-y-3">
             {result.projects.map((p, i) => (

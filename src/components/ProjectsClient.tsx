@@ -23,7 +23,7 @@ export interface SubNode {
 export interface ProjectNode {
   id: string; name: string; scheme: string | null; year: string | null; kind: string | null;
   area_ha: number | null; description: string | null; source_pdf: string | null; range_name: string | null;
-  division_name?: string | null;
+  division_name?: string | null; import_status?: string | null;
   sanctioned: number; disbursed: number; subprojects: SubNode[];
 }
 
@@ -336,6 +336,7 @@ export function ProjectsClient({
                     <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-black/50">
                       {showAll && p.division_name && <Badge className="bg-forest-dark text-white">🏢 {p.division_name}</Badge>}
                       {p.range_name && <Badge className="bg-forest-tint text-forest-dark">📍 {p.range_name}</Badge>}
+                      {p.import_status === "revised" && <Badge className="bg-amber-100 text-amber-800">♻ Revised</Badge>}
                       {p.scheme && <Badge className="bg-black/[.05] text-black/60">{p.scheme}</Badge>}
                       {p.year && <Badge className="bg-black/[.05] text-black/60">{p.year}</Badge>}
                       <span>{subs.length} year-phases</span>
@@ -349,6 +350,9 @@ export function ProjectsClient({
                     </div>
                     <div className="text-[10px] text-black/45">disbursed {fmtL(disb)} · <span className={sanc - disb < 0 ? "font-semibold text-red-600" : ""}>{fmtL(sanc - disb)} left</span></div>
                   </div>
+                  <a href={`/finance/vouchers?project=${p.id}`} onClick={(e) => e.stopPropagation()}
+                    title="List all vouchers raised for this project"
+                    className="shrink-0 self-center rounded-lg px-2 py-1 text-lg hover:bg-forest-tint">🧾</a>
                   <a href={`/clarifications?project=${p.id}`} onClick={(e) => e.stopPropagation()}
                     title="Ask a clarification about this project"
                     className="shrink-0 self-center rounded-lg px-2 py-1 text-lg hover:bg-forest-tint">💬</a>
@@ -377,6 +381,8 @@ export function ProjectsClient({
                               </span>
                             </div>
                           </div>
+                          <a href={`/finance/vouchers?subproject=${sp.id}`} title="List vouchers for this subproject"
+                            className="shrink-0 self-center rounded-lg px-2 py-1 text-base hover:bg-forest-tint">🧾</a>
                           {canEdit && (
                             <div className="flex gap-1">
                               <Button size="sm" variant="outline" onClick={() => setDialog({ t: "work", projectId: p.id, subprojectId: sp.id })}>＋ Work</Button>

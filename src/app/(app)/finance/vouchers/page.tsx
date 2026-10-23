@@ -13,7 +13,7 @@ export default async function VouchersPage({ searchParams }: { searchParams: Pro
   const rids = await scopeRangeIds(session); // range roles → own range(s)
   let vouchQ = supabase.from("vouchers").select("*").eq("division_id", divisionId).order("created_at", { ascending: false });
   if (rids) vouchQ = vouchQ.in("range_id", rids);
-  let projQ = supabase.from("projects").select("id,name").eq("division_id", divisionId).order("name");
+  let projQ = supabase.from("projects").select("id,name").eq("division_id", divisionId).eq("archived", false).order("name");
   if (rids) projQ = projQ.in("range_id", rids);
   const [{ data: vouchers }, { data: projects }] = await Promise.all([vouchQ, projQ]);
   const pickIds = (projects ?? []).map((p: any) => p.id);
@@ -32,7 +32,7 @@ export default async function VouchersPage({ searchParams }: { searchParams: Pro
   // per-work disbursed = sum of non-returned vouchers already booked against that work
   const workDisbursed = new Map<string, number>();
   for (const v of vouchers ?? []) {
-    if (!v.work_id || v.status === "returned") continue;
+    if (!v.work_id || v.status === "returned" || v.status === "cancelled") continue;
     workDisbursed.set(v.work_id, (workDisbursed.get(v.work_id) ?? 0) + Number(v.total_amount || 0));
   }
 
@@ -88,6 +88,8 @@ export default async function VouchersPage({ searchParams }: { searchParams: Pro
       prefill={prefill}
       initialFilter={sp.status ?? null}
       initialMonth={sp.month ?? null}
+      initialProjectFilter={sp.project ?? null}
+      initialSubprojectFilter={sp.subproject ?? null}
     />
   );
 }

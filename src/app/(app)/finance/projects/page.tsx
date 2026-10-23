@@ -15,7 +15,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   // range roles see only their own range; DFO/Admin see the whole division;
   // global roles in "All divisions" mode see every division at once.
   const rids = await scopeRangeIds(session);
-  let projQ = supabase.from("projects").select("*").order("created_at", { ascending: true });
+  let projQ = supabase.from("projects").select("*").eq("archived", false).order("created_at", { ascending: true });
   if (!showAll) projQ = projQ.eq("division_id", divisionId);
   if (rids) projQ = projQ.in("range_id", rids);
   const { data: projects } = await projQ;
@@ -28,7 +28,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
       pids.length ? supabase.from("v_project_budget").select("*").in("project_id", pids) : Promise.resolve({ data: [] as any[] }),
       pids.length ? supabase.from("v_subproject_budget").select("*").in("project_id", pids) : Promise.resolve({ data: [] as any[] }),
       showAll ? supabase.from("ranges").select("id,name,division_id") : supabase.from("ranges").select("id,name").eq("division_id", divisionId),
-      pids.length ? supabase.from("vouchers").select("work_id,total_amount,status").in("project_id", pids).neq("status", "returned") : Promise.resolve({ data: [] as any[] }),
+      pids.length ? supabase.from("vouchers").select("work_id,total_amount,status").in("project_id", pids).not("status", "in", "(returned,cancelled)") : Promise.resolve({ data: [] as any[] }),
       canSwitchDivision ? supabase.from("divisions").select("id,name,code").order("name") : Promise.resolve({ data: [] as any[] }),
     ]);
 

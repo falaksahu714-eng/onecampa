@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { requireSession, scopeRangeIds, activeDivisionId, requireActiveDivision } from "@/lib/auth";
 import { rupeesWords } from "@/lib/utils";
+import { logAudit } from "@/lib/audit";
 import type { Session } from "@/lib/session";
 import type { VoucherParticular } from "@/lib/types";
 
@@ -15,12 +16,12 @@ async function rangeInScope(s: Session, rangeId: string): Promise<boolean> {
 
 export type ActionResult<T = undefined> = { ok: true; data?: T } | { ok: false; error: string };
 
-/** A voucher change moves money, so refresh every view that shows disbursed/released figures. */
+/** A voucher change moves money, so refresh the views that show disbursed/released figures.
+ *  (The cross-division exec dashboard refreshes on navigation — kept out of the hot path.) */
 function revalidateFinance() {
   revalidatePath("/finance/vouchers");
   revalidatePath("/finance/projects");
   revalidatePath("/finance/dashboard");
-  revalidatePath("/exec/dashboard");
 }
 
 function computeTotal(particulars: VoucherParticular[], labourAmount: number) {
@@ -92,7 +93,11 @@ export async function raiseVoucher(payload: VoucherPayload): Promise<ActionResul
     n += 1;
     const challan_no = prefix + String(n).padStart(4, "0");
     const { data, error } = await supabase.from("vouchers").insert({ ...base, challan_no }).select("id").single();
-    if (!error) { revalidateFinance(); return { ok: true, data: data.id }; }
+    if (!error) {
+      revalidateFinance();
+      await logAudit({ divisionId: activeDiv, session: s, action: "voucher_raised", entityType: "voucher", entityId: data.id, entityName: challan_no, metadata: { total } });
+      return { ok: true, data: data.id };
+    }
     if (error.code !== "23505") return { ok: false, error: error.message };
   }
   return { ok: false, error: "Could not allocate a voucher number, please retry." };
@@ -138,6 +143,7 @@ export async function certifyVoucher(id: string): Promise<ActionResult> {
   }).eq("id", id);
   if (error) return { ok: false, error: error.message };
   revalidateFinance();
+  await logAudit({ divisionId: v.division_id, session: s, action: "voucher_certified", entityType: "voucher", entityId: id, entityName: v.challan_no });
   return { ok: true };
 }
 
@@ -154,6 +160,7 @@ export async function passVoucher(id: string): Promise<ActionResult> {
   }).eq("id", id);
   if (error) return { ok: false, error: error.message };
   revalidateFinance();
+  await logAudit({ divisionId: v.division_id, session: s, action: "voucher_passed", entityType: "voucher", entityId: id, entityName: v.challan_no, metadata: { total: v.total_amount } });
   return { ok: true };
 }
 
@@ -171,6 +178,24 @@ export async function returnVoucher(id: string, remark: string): Promise<ActionR
   }).eq("id", id);
   if (error) return { ok: false, error: error.message };
   revalidateFinance();
+  await logAudit({ divisionId: v.division_id, session: s, action: "voucher_returned", entityType: "voucher", entityId: id, entityName: v.challan_no, metadata: { reason: remark || null } });
+  return { ok: true };
+}
+
+// ---------- CANCEL (admin only; any stage; releases the disbursed amount) ----------
+export async function cancelVoucher(id: string, reason: string): Promise<ActionResult> {
+  const s = await requireSession();
+  const v = await loadVoucher(id);
+  if (!v) return { ok: false, error: "Voucher not found." };
+  if (await outOfScope(s, v)) return { ok: false, error: "Out of scope." };
+  if (!(s.role === "super_admin" || s.role === "admin")) return { ok: false, error: "Only an admin can cancel a voucher." };
+  if (v.status === "cancelled") return { ok: false, error: "This voucher is already cancelled." };
+  const { error } = await db().from("vouchers").update({
+    status: "cancelled", return_remark: reason?.trim() || "Cancelled",
+  }).eq("id", id);
+  if (error) return { ok: false, error: error.message };
+  revalidateFinance();
+  await logAudit({ divisionId: v.division_id, session: s, action: "voucher_cancelled", entityType: "voucher", entityId: id, entityName: v.challan_no, metadata: { reason: reason || null, released: v.total_amount, from_status: v.status } });
   return { ok: true };
 }
 
@@ -188,6 +213,7 @@ export async function markVoucherPaid(id: string, ref: string | null, paidDate: 
   }).eq("id", id);
   if (error) return { ok: false, error: error.message };
   revalidateFinance();
+  await logAudit({ divisionId: v.division_id, session: s, action: "voucher_bank_paid", entityType: "voucher", entityId: id, entityName: v.challan_no, metadata: { ref: ref || null } });
   return { ok: true };
 }
 

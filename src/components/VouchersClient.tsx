@@ -1,12 +1,12 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Card, StatusBadge, Modal, Field, Input, Select } from "@/components/ui";
 import { useToast } from "@/components/feedback";
 import { fmt, fmtL, rupeesWords, todayISO } from "@/lib/utils";
 import type { Role, VoucherParticular, WorkCategory } from "@/lib/types";
-import { raiseVoucher, editVoucher, certifyVoucher, passVoucher, returnVoucher, markVoucherPaid, unmarkVoucherPaid } from "@/app/(app)/finance/vouchers/actions";
+import { raiseVoucher, editVoucher, certifyVoucher, passVoucher, returnVoucher, cancelVoucher, markVoucherPaid, unmarkVoucherPaid } from "@/app/(app)/finance/vouchers/actions";
 import { createVendorInline } from "@/app/(app)/finance/vendors/actions";
 
 export interface PickerWork { id: string; name: string; amount: number; disbursed: number; category?: WorkCategory | null; }
@@ -27,7 +27,7 @@ interface Voucher {
   return_remark: string | null; created_at: string; passed_at?: string | null;
 }
 
-const FILTERS = ["all", "pending", "raised", "certified", "passed", "returned"] as const;
+const FILTERS = ["all", "pending", "raised", "certified", "passed", "returned", "cancelled"] as const;
 type Filter = (typeof FILTERS)[number];
 const isPending = (v: Voucher) => v.status === "raised" || v.status === "certified";
 const monthOf = (v: Voucher) => String(v.passed_at || v.created_at).slice(0, 7);
@@ -36,19 +36,31 @@ const countFor = (vs: Voucher[], f: Filter) =>
 const emptyRow = (): VoucherParticular => ({ sno: 0, desc: "", qty: null, unit: "", rate: null, amount: 0 });
 
 export function VouchersClient({
-  vouchers, picker, ranges, vendors, role, rangeId, perms, prefill, initialFilter = null, initialMonth = null,
+  vouchers, picker, ranges, vendors, role, rangeId, perms, prefill,
+  initialFilter = null, initialMonth = null, initialProjectFilter = null, initialSubprojectFilter = null,
 }: {
   vouchers: Voucher[]; picker: PickerProject[]; ranges: RangeOpt[]; vendors: Vendor[]; role: Role; rangeId: string | null;
   perms: { raise: boolean; certify: boolean; pass: boolean }; prefill: Prefill | null;
   initialFilter?: string | null; initialMonth?: string | null;
+  initialProjectFilter?: string | null; initialSubprojectFilter?: string | null;
 }) {
   const router = useRouter();
   const toast = useToast();
+  const isAdmin = role === "admin" || role === "super_admin";
   const [returnFor, setReturnFor] = useState<Voucher | null>(null);
   const [returnRemark, setReturnRemark] = useState("");
+  const [cancelFor, setCancelFor] = useState<Voucher | null>(null);
+  const [cancelReason, setCancelReason] = useState("");
   const [bankFor, setBankFor] = useState<Voucher | null>(null);
   const [bankRef, setBankRef] = useState("");
   const [bankDate, setBankDate] = useState(todayISO());
+  // optimistic status overrides so a click flips the row instantly; cleared when fresh data arrives
+  const [overrides, setOverrides] = useState<Record<string, Partial<Voucher>>>({});
+  const [, startTransition] = useTransition();
+  useEffect(() => { setOverrides({}); }, [vouchers]);
+  const [projectFilter, setProjectFilter] = useState<string | null>(initialProjectFilter);
+  const [subFilter, setSubFilter] = useState<string | null>(initialSubprojectFilter);
+  const projectFilterName = projectFilter ? (picker.find((p) => p.id === projectFilter)?.name ?? "project") : null;
   const [filter, setFilter] = useState<Filter>(
     (FILTERS as readonly string[]).includes(initialFilter ?? "") ? (initialFilter as Filter) : "all"
   );
@@ -68,8 +80,16 @@ export function VouchersClient({
   const [showFilters, setShowFilters] = useState(false);
   const advActive = [rangeF, typeF, dateFrom, dateTo, amtOp !== "any" ? "1" : ""].filter(Boolean).length;
 
+  // apply optimistic overrides on top of server data
+  const vdata = useMemo(
+    () => vouchers.map((v) => (overrides[v.id] ? { ...v, ...overrides[v.id] } : v)),
+    [vouchers, overrides]
+  );
+
   const list = useMemo(() => {
-    let out = filter === "all" ? vouchers : filter === "pending" ? vouchers.filter(isPending) : vouchers.filter((v) => v.status === filter);
+    let out = filter === "all" ? vdata : filter === "pending" ? vdata.filter(isPending) : vdata.filter((v) => v.status === filter);
+    if (projectFilter) out = out.filter((v) => v.project_id === projectFilter);
+    if (subFilter) out = out.filter((v) => v.subproject_id === subFilter);
     if (month) out = out.filter((v) => monthOf(v) === month);
     if (rangeF) out = out.filter((v) => v.range_id === rangeF);
     if (typeF) out = out.filter((v) => v.work_category === typeF);
@@ -84,27 +104,45 @@ export function VouchersClient({
       out = out.filter((v) => `${v.payee_name ?? ""} ${v.challan_no ?? ""} ${v.project_name ?? ""}`.toLowerCase().includes(s));
     }
     return out;
-  }, [vouchers, filter, month, rangeF, typeF, dateFrom, dateTo, amtOp, amtA, amtB, q]);
+  }, [vdata, filter, projectFilter, subFilter, month, rangeF, typeF, dateFrom, dateTo, amtOp, amtA, amtB, q]);
 
-  async function run(fn: () => Promise<{ ok: boolean; error?: string }>, okMsg?: string) {
+  async function run(fn: () => Promise<{ ok: boolean; error?: string }>, okMsg?: string, optimistic?: { id: string; patch: Partial<Voucher> }) {
+    if (optimistic) setOverrides((o) => ({ ...o, [optimistic.id]: { ...o[optimistic.id], ...optimistic.patch } }));
     setBusy(true);
-    try { const res = await fn(); if (!res.ok) toast.error(res.error || "Failed"); else { if (okMsg) toast.success(okMsg); router.refresh(); } }
-    catch (e: any) { toast.error(e?.message || "Failed"); }
-    finally { setBusy(false); }
+    try {
+      const res = await fn();
+      if (!res.ok) {
+        toast.error(res.error || "Failed");
+        if (optimistic) setOverrides((o) => { const n = { ...o }; delete n[optimistic.id]; return n; });
+      } else {
+        if (okMsg) toast.success(okMsg);
+        startTransition(() => router.refresh());
+      }
+    } catch (e: any) {
+      toast.error(e?.message || "Failed");
+      if (optimistic) setOverrides((o) => { const n = { ...o }; delete n[optimistic.id]; return n; });
+    } finally { setBusy(false); }
   }
   async function submitReturn() {
     if (!returnFor) return;
     const v = returnFor;
     setReturnFor(null);
-    await run(() => returnVoucher(v.id, returnRemark), "Voucher returned");
+    await run(() => returnVoucher(v.id, returnRemark), "Voucher returned", { id: v.id, patch: { status: "raised", return_remark: returnRemark || "Returned for correction" } });
     setReturnRemark("");
+  }
+  async function submitCancel() {
+    if (!cancelFor) return;
+    const v = cancelFor;
+    setCancelFor(null);
+    await run(() => cancelVoucher(v.id, cancelReason), "Voucher cancelled", { id: v.id, patch: { status: "cancelled", return_remark: cancelReason || "Cancelled" } });
+    setCancelReason("");
   }
   function openBank(v: Voucher) { setBankRef(v.bank_ref ?? ""); setBankDate(v.bank_paid_at ? String(v.bank_paid_at).slice(0, 10) : todayISO()); setBankFor(v); }
   async function submitBank() {
     if (!bankFor) return;
     const v = bankFor;
     setBankFor(null);
-    await run(() => markVoucherPaid(v.id, bankRef || null, bankDate || null), "Marked paid in bank");
+    await run(() => markVoucherPaid(v.id, bankRef || null, bankDate || null), "Marked paid in bank", { id: v.id, patch: { bank_paid: true, bank_ref: bankRef || null, bank_paid_at: bankDate || null } });
   }
 
   function openNew() { setEditing(null); setShowBuilder(true); }
@@ -128,9 +166,15 @@ export function VouchersClient({
         {FILTERS.map((f) => (
           <button key={f} onClick={() => setFilter(f)}
             className={`rounded-lg px-3 py-1.5 text-sm font-semibold capitalize ${filter === f ? "bg-forest text-white" : "bg-white text-black/60 hover:bg-forest-tint"}`}>
-            {f} ({countFor(vouchers, f)})
+            {f} ({countFor(vdata, f)})
           </button>
         ))}
+        {projectFilter && (
+          <button onClick={() => { setProjectFilter(null); setSubFilter(null); router.replace("/finance/vouchers"); }} title="Clear project filter"
+            className="ml-1 inline-flex items-center gap-1 rounded-full bg-forest-tint px-3 py-1.5 text-sm font-semibold text-forest-dark hover:bg-forest/20">
+            📁 {projectFilterName}{subFilter ? " · subproject" : ""} ✕
+          </button>
+        )}
         {month && (
           <button onClick={() => setMonth(null)} title="Clear month filter"
             className="ml-1 inline-flex items-center gap-1 rounded-full bg-forest-tint px-3 py-1.5 text-sm font-semibold text-forest-dark hover:bg-forest/20">
@@ -202,6 +246,7 @@ export function VouchersClient({
             const canReturn = (perms.certify || perms.pass) && (v.status === "raised" || v.status === "certified");
             const canEdit = perms.raise && v.status === "raised";
             const canBank = perms.pass && v.status === "passed";
+            const canCancel = isAdmin && v.status !== "cancelled";
             return (
               <Card key={v.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
                 <div className="min-w-[180px] flex-1">
@@ -216,7 +261,7 @@ export function VouchersClient({
                   </div>
                   <div className="text-xs text-black/50">
                     {v.payee_name}
-                    {v.return_remark ? <span className="text-red-600"> · returned: {v.return_remark}</span> : ""}
+                    {v.return_remark ? <span className={v.status === "cancelled" ? "text-slate-600" : "text-red-600"}> · {v.status === "cancelled" ? "cancelled" : "returned"}: {v.return_remark}</span> : ""}
                   </div>
                 </div>
                 <div className="text-right">
@@ -226,12 +271,15 @@ export function VouchersClient({
                 <div className="flex flex-wrap gap-1">
                   <a href={`/finance/vouchers/${v.id}/print`} target="_blank" rel="noreferrer"><Button size="sm" variant="outline">🖨 Print</Button></a>
                   {canEdit && <Button size="sm" variant="ghost" onClick={() => openEdit(v)}>✎ Edit</Button>}
-                  {canCertify && <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => certifyVoucher(v.id), "Voucher certified")}>✅ Certify</Button>}
-                  {canPass && <Button size="sm" disabled={busy} onClick={() => run(() => passVoucher(v.id), "Voucher passed & disbursed")}>💵 Pass</Button>}
+                  {canCertify && <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => certifyVoucher(v.id), "Voucher certified", { id: v.id, patch: { status: "certified" } })}>✅ Certify</Button>}
+                  {canPass && <Button size="sm" disabled={busy} onClick={() => run(() => passVoucher(v.id), "Voucher passed & disbursed", { id: v.id, patch: { status: "passed" } })}>💵 Pass</Button>}
                   {canBank && !v.bank_paid && <Button size="sm" variant="outline" disabled={busy} onClick={() => openBank(v)}>💳 Mark paid</Button>}
-                  {canBank && v.bank_paid && <Button size="sm" variant="ghost" disabled={busy} onClick={() => run(() => unmarkVoucherPaid(v.id), "Bank payment cleared")}>↺ Undo paid</Button>}
+                  {canBank && v.bank_paid && <Button size="sm" variant="ghost" disabled={busy} onClick={() => run(() => unmarkVoucherPaid(v.id), "Bank payment cleared", { id: v.id, patch: { bank_paid: false, bank_ref: null, bank_paid_at: null } })}>↺ Undo paid</Button>}
                   {canReturn && (
                     <Button size="sm" variant="danger" disabled={busy} onClick={() => { setReturnRemark(""); setReturnFor(v); }}>↩ Return</Button>
+                  )}
+                  {canCancel && (
+                    <Button size="sm" variant="danger" disabled={busy} onClick={() => { setCancelReason(""); setCancelFor(v); }}>⊘ Cancel</Button>
                   )}
                 </div>
               </Card>
@@ -256,6 +304,23 @@ export function VouchersClient({
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setReturnFor(null)}>Cancel</Button>
             <Button variant="danger" disabled={busy} onClick={submitReturn}>↩ Return voucher</Button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal open={!!cancelFor} onClose={() => setCancelFor(null)} title={`Cancel ${cancelFor?.challan_no ?? "voucher"}`}>
+        <div className="space-y-3">
+          <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            Cancelling permanently voids this voucher. If it was passed, its amount is <b>released back to the budget</b>. This cannot be undone.
+          </div>
+          <Field label="Reason for cancellation">
+            <textarea value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} rows={3} autoFocus
+              className="w-full rounded-lg border border-black/10 px-3 py-2 text-sm outline-none focus:border-forest focus:ring-2 focus:ring-forest/20"
+              placeholder="e.g. Duplicate voucher / wrong payee" />
+          </Field>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setCancelFor(null)}>Keep voucher</Button>
+            <Button variant="danger" disabled={busy} onClick={submitCancel}>⊘ Cancel voucher</Button>
           </div>
         </div>
       </Modal>

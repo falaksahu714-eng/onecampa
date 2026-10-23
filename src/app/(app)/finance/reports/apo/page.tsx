@@ -24,7 +24,7 @@ export default async function ApoReportPage() {
   const divisionId = (await activeDivisionId(session)) ?? "";
 
   const [{ data: projects }, division] = await Promise.all([
-    supabase.from("projects").select("id,name,apo_table_no,year").eq("division_id", divisionId).order("name"),
+    supabase.from("projects").select("id,name,apo_table_no,year").eq("division_id", divisionId).eq("archived", false).order("name"),
     getDivision(divisionId),
   ]);
   const pids = (projects ?? []).map((p: any) => p.id);

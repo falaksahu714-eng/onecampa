@@ -30,7 +30,7 @@ export default async function CompartmentsPage() {
 
   // compartments, projects (for range map + budget), works, tracker — all scoped
   let compQ = supabase.from("compartments").select("range_id,number,ctype,area_ha").eq("division_id", divisionId);
-  let projQ = supabase.from("projects").select("id,range_id").eq("division_id", divisionId);
+  let projQ = supabase.from("projects").select("id,range_id").eq("division_id", divisionId).eq("archived", false);
   let trkQ = supabase.from("tracker_status").select("range_id,status").eq("division_id", divisionId);
   if (rids) { compQ = compQ.in("range_id", rids); projQ = projQ.in("range_id", rids); trkQ = trkQ.in("range_id", rids); }
   const [{ data: comps }, { data: projects }, { data: trk }] = await Promise.all([compQ, projQ, trkQ]);

@@ -39,6 +39,9 @@ const ADMIN = [
 const SUPER_ADMIN_EXTRA = [
   { href: "/admin/divisions", label: "Divisions", icon: "🏢" },
 ];
+const AUDIT = [
+  { href: "/admin/logs", label: "Activity Logs", icon: "📜" },
+];
 
 const KEY = "ff_sidebar_collapsed";
 
@@ -171,6 +174,9 @@ export function Sidebar({ session, divisionName, divisions, activeDivisionId, mo
         <Section title="Operation" items={OPERATION} />
         {(session.role === "admin" || isSuper) && (
           <Section title="Admin" items={isSuper ? [...ADMIN, ...SUPER_ADMIN_EXTRA] : ADMIN} />
+        )}
+        {(session.role === "admin" || session.role === "dfo" || isSuper) && (
+          <Section title="Audit" items={AUDIT} />
         )}
       </nav>
 

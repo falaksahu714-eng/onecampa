@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { requireSession, activeDivisionId, requireActiveDivision } from "@/lib/auth";
+import { logAudit } from "@/lib/audit";
 import type { Session } from "@/lib/session";
 
 export type ActionResult = { ok: true } | { ok: false; error: string };
@@ -58,14 +59,16 @@ export async function createProject(fd: FormData): Promise<ActionResult> {
   return withGuard(async (s) => {
     const name = str(fd.get("name"));
     if (!name) throw new Error("Project name is required.");
-    const { error } = await db().from("projects").insert({
-      division_id: await requireActiveDivision(s),
+    const divId = await requireActiveDivision(s);
+    const scheme = str(fd.get("scheme")), year = str(fd.get("year")), kind = (str(fd.get("kind")) as "anr" | "campa" | null) ?? null;
+    const { data: proj, error } = await db().from("projects").insert({
+      division_id: divId,
       range_id: s.role === "range_maker" ? s.range_id : (str(fd.get("range_id")) ?? s.range_id),
-      name, scheme: str(fd.get("scheme")), year: str(fd.get("year")),
-      kind: (str(fd.get("kind")) as "anr" | "campa" | null) ?? null,
+      name, scheme, year, kind,
       area_ha: num(fd.get("area_ha")), description: str(fd.get("description")), created_by: s.sub,
-    });
+    }).select("id").single();
     if (error) throw new Error(error.message);
+    await logAudit({ divisionId: divId, session: s, action: "project_created", entityType: "project", entityId: proj?.id, entityName: name, metadata: { scheme, year, kind } });
   });
 }
 
@@ -73,20 +76,25 @@ export async function updateProject(fd: FormData): Promise<ActionResult> {
   return withGuard(async (s) => {
     const id = str(fd.get("id")); if (!id) throw new Error("Missing project id.");
     await assertRange(s, id);
-    const { error } = await db().from("projects").update({
+    const { data: old } = await db().from("projects").select("name,scheme,year,kind,area_ha,description,division_id").eq("id", id).maybeSingle();
+    const next = {
       name: str(fd.get("name")), scheme: str(fd.get("scheme")), year: str(fd.get("year")),
       kind: (str(fd.get("kind")) as "anr" | "campa" | null) ?? null,
-      area_ha: num(fd.get("area_ha")), description: str(fd.get("description")), updated_at: new Date().toISOString(),
-    }).eq("id", id);
+      area_ha: num(fd.get("area_ha")), description: str(fd.get("description")),
+    };
+    const { error } = await db().from("projects").update({ ...next, updated_at: new Date().toISOString() }).eq("id", id);
     if (error) throw new Error(error.message);
+    await logAudit({ divisionId: old?.division_id ?? (await activeDivisionId(s)) ?? "", session: s, action: "project_updated", entityType: "project", entityId: id, entityName: next.name ?? old?.name, changes: { old, new: next } });
   });
 }
 
 export async function deleteProject(id: string): Promise<ActionResult> {
   return withGuard(async (s) => {
     await assertRange(s, id);
+    const { data: old } = await db().from("projects").select("name,division_id").eq("id", id).maybeSingle();
     const { error } = await db().from("projects").delete().eq("id", id);
     if (error) throw new Error(error.message);
+    await logAudit({ divisionId: old?.division_id ?? (await activeDivisionId(s)) ?? "", session: s, action: "project_deleted", entityType: "project", entityId: id, entityName: old?.name });
   });
 }
 
@@ -108,10 +116,11 @@ export async function updateSubproject(fd: FormData): Promise<ActionResult> {
   return withGuard(async (s) => {
     const id = str(fd.get("id")); if (!id) throw new Error("Missing subproject id.");
     await assertRange(s, await projectOfSub(id));
-    const { error } = await db().from("subprojects").update({
-      name: str(fd.get("name")), sanctioned: num(fd.get("sanctioned")), description: str(fd.get("description")),
-    }).eq("id", id);
+    const { data: old } = await db().from("subprojects").select("name,sanctioned,division_id").eq("id", id).maybeSingle();
+    const next = { name: str(fd.get("name")), sanctioned: num(fd.get("sanctioned")), description: str(fd.get("description")) };
+    const { error } = await db().from("subprojects").update(next).eq("id", id);
     if (error) throw new Error(error.message);
+    await logAudit({ divisionId: old?.division_id ?? "", session: s, action: "subproject_updated", entityType: "subproject", entityId: id, entityName: next.name ?? old?.name, changes: { old: { name: old?.name, sanctioned: old?.sanctioned }, new: { name: next.name, sanctioned: next.sanctioned } } });
   });
 }
 
@@ -142,12 +151,15 @@ export async function updateWork(fd: FormData): Promise<ActionResult> {
   return withGuard(async (s) => {
     const id = str(fd.get("id")); if (!id) throw new Error("Missing work id.");
     await assertRange(s, await projectOfWork(id));
-    const { error } = await db().from("works").update({
+    const { data: old } = await db().from("works").select("name,amount,division_id").eq("id", id).maybeSingle();
+    const next = {
       name: str(fd.get("name")),
       category: (str(fd.get("category")) as "labour" | "material" | "composite") ?? "labour",
       amount: num(fd.get("amount")) ?? 0, qty: num(fd.get("qty")), unit: str(fd.get("unit")), rate: num(fd.get("rate")), sor_no: str(fd.get("sor_no")),
-    }).eq("id", id);
+    };
+    const { error } = await db().from("works").update(next).eq("id", id);
     if (error) throw new Error(error.message);
+    await logAudit({ divisionId: old?.division_id ?? "", session: s, action: "work_updated", entityType: "work", entityId: id, entityName: next.name ?? old?.name, changes: { old: { name: old?.name, amount: old?.amount }, new: { name: next.name, amount: next.amount } } });
   });
 }
 

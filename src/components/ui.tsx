@@ -91,6 +91,7 @@ const STATUS_STYLES: Record<string, string> = {
   certified: "bg-blue-100 text-blue-800",
   passed: "bg-green-100 text-green-800",
   returned: "bg-red-100 text-red-800",
+  cancelled: "bg-slate-200 text-slate-700",
 };
 export function StatusBadge({ status }: { status: string }) {
   return <Badge className={STATUS_STYLES[status] || "bg-gray-100 text-gray-700"}>{status}</Badge>;

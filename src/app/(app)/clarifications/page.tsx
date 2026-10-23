@@ -26,7 +26,7 @@ export default async function ClarificationsPage({ searchParams }: { searchParam
   const threadIds = visible.map((t: any) => t.id);
 
   // messages for visible threads + names + project names + project picker (scoped)
-  let projQ = supabase.from("projects").select("id,name").eq("division_id", divisionId).order("name");
+  let projQ = supabase.from("projects").select("id,name").eq("division_id", divisionId).eq("archived", false).order("name");
   if (rangeScope) projQ = projQ.in("range_id", rangeScope);
 
   const [{ data: messages }, { data: projects }] = await Promise.all([

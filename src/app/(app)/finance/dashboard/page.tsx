@@ -25,7 +25,7 @@ export default async function DashboardPage() {
   let projRange = new Map<string, string | null>();
   let rangeName = new Map<string, string>();
   try {
-    let projQ = supabase.from("projects").select("id,range_id").eq("division_id", divisionId);
+    let projQ = supabase.from("projects").select("id,range_id").eq("division_id", divisionId).eq("archived", false);
     if (rids) projQ = projQ.in("range_id", rids);
     const { data: projRows } = await projQ;
     const pids = (projRows ?? []).map((p: any) => p.id);

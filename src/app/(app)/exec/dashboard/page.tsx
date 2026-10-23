@@ -17,7 +17,7 @@ export default async function ExecDashboardPage() {
     const [{ data: divisions }, { data: projects }, { data: budgets }, { data: vouchers }, { data: works }, { data: tracker }] =
       await Promise.all([
         supabase.from("divisions").select("id,name,code").order("name"),
-        supabase.from("projects").select("id,division_id"),
+        supabase.from("projects").select("id,division_id").eq("archived", false),
         supabase.from("v_project_budget").select("project_id,sanctioned,disbursed"),
         supabase.from("vouchers").select("division_id,status"),
         supabase.from("works").select("division_id"),
