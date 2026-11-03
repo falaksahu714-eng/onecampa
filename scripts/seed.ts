@@ -138,7 +138,25 @@ const DANTEWADA: DivisionConfig = {
   officers: [],
 };
 
-const CONFIGS: Record<string, DivisionConfig> = { KWD: KAWARDHA, SUR: SURAJPUR, RAI: RAIGARH, DAN: DANTEWADA };
+// ---- Balodabazar (BLB) — State CAMPA APO 2025-26 + fire-protection voucher batch ----
+// Ranges taken from the APO "परिक्षेत्र" column. Leaf names are plain English so the Hindi
+// APO/voucher range names map onto them (बलौदाबाजार→Balodabazar, कसडोल→Kasdol, अर्जुनी→Arjuni,
+// बल्दाकछार→Baldakachhar, बारनवापारा→Baranwapara, …). Only a DEMO admin + DFO are seeded (no
+// officer roster was supplied); real range makers/checkers added later in Admin → Users.
+const BALODABAZAR: DivisionConfig = {
+  division: { name: "Balodabazar Division", name_hi: "बलौदाबाजार वनमंडल", code: "BLB" },
+  subDivisions: [
+    { name: "Sub Division Balodabazar", ranges: ["Balodabazar", "Bhatapara", "Lawan", "Devpur"] },
+    { name: "Sub Division Kasdol", ranges: ["Kasdol", "Kothari", "Baldakachhar"] },
+    { name: "Sub Division Bilaigarh", ranges: ["Sonakhan", "Arjuni", "Baranwapara"] },
+  ],
+  officers: [
+    { full_name: "Balodabazar Division Admin", email: "admin.balodabazar@forestfinance.in", phone: "9000020001", role: "admin" },
+    { full_name: "DFO Balodabazar", email: "dfo.balodabazar@forestfinance.in", phone: "9000020002", role: "dfo" },
+  ],
+};
+
+const CONFIGS: Record<string, DivisionConfig> = { KWD: KAWARDHA, SUR: SURAJPUR, RAI: RAIGARH, DAN: DANTEWADA, BLB: BALODABAZAR };
 
 function pickConfig(): DivisionConfig {
   const arg = process.argv.find((a) => a.startsWith("--division="));
