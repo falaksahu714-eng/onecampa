@@ -17,7 +17,10 @@ const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPAB
 });
 const BUCKET = "voucher-attachments";
 const CONCURRENCY = 4;
-const PROGRESS = join(process.env.CLAUDE_JOB_DIR || "/tmp", "tmp", "blb", "vouchers_done.json");
+// division-parametrized so the same importer serves BLB, KWD, … (env: DIVISION, PREFIX_YEAR, DEFAULT_RANGE)
+const DIV_CODE = process.env.DIVISION || "BLB";
+const PREFIX_YEAR = process.env.PREFIX_YEAR || "2025";
+const PROGRESS = join(process.env.CLAUDE_JOB_DIR || "/tmp", "tmp", "blb", `vouchers_done_${DIV_CODE}.json`);
 
 const RANGE_MAP: Record<string, string> = {
   "बलौदाबाजार": "Balodabazar", "भाटापारा": "Bhatapara", "कसडोल": "Kasdol", "सोनाखान": "Sonakhan",
@@ -106,14 +109,14 @@ function gatherImages(dirs: string[]): string[] {
 (async () => {
   const dirs = process.argv.slice(2);
   if (!dirs.length) { console.error("usage: import_blb_vouchers.ts <dir> [dir2 ...]"); process.exit(1); }
-  const { data: div } = await db.from("divisions").select("id").eq("code", "BLB").single();
+  const { data: div } = await db.from("divisions").select("id").eq("code", DIV_CODE).single();
   const { data: ranges } = await db.from("ranges").select("id,name").eq("division_id", div.id);
   const rangeId = new Map((ranges ?? []).map((r: any) => [r.name, r.id]));
-  const defaultRange = rangeId.get("Balodabazar")!;
+  const defaultRange = (process.env.DEFAULT_RANGE && rangeId.get(process.env.DEFAULT_RANGE)) || rangeId.get("Balodabazar") || (ranges ?? [])[0]?.id;
   const { data: admin } = await db.from("users").select("id").eq("division_id", div.id).eq("role", "admin").maybeSingle();
   const { data: dfo } = await db.from("users").select("id").eq("division_id", div.id).eq("role", "dfo").maybeSingle();
 
-  const prefix = "VCH-BLB-2025-";
+  const prefix = `VCH-${DIV_CODE}-${PREFIX_YEAR}-`;
   const { data: last } = await db.from("vouchers").select("challan_no").like("challan_no", `${prefix}%`).order("challan_no", { ascending: false }).limit(1);
   let challanN = last?.[0] ? parseInt(String(last[0].challan_no).slice(prefix.length), 10) || 0 : 0;
 
