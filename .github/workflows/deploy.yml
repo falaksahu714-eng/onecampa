@@ -37,16 +37,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup SSH
-        env:
-          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
-          SSH_HOST: ${{ secrets.SSH_HOST }}
-          SSH_PORT: ${{ secrets.SSH_PORT }}
-        run: |
-          mkdir -p ~/.ssh
-          printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > ~/.ssh/id_ed25519
-          chmod 600 ~/.ssh/id_ed25519
-          ssh-keyscan -p "$SSH_PORT" -H "$SSH_HOST" >> ~/.ssh/known_hosts
+      - name: Setup SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
 
       - name: Sync source to /var/www/forest-finance
         env:
@@ -54,13 +48,16 @@ jobs:
           SSH_PORT: ${{ secrets.SSH_PORT }}
           SSH_USER: ${{ secrets.SSH_USER }}
         run: |
+          HOST=$(printf '%s' "$SSH_HOST" | tr -d '[:space:]')
+          PORT=$(printf '%s' "$SSH_PORT" | tr -d '[:space:]')
+          USER=$(printf '%s' "$SSH_USER" | tr -d '[:space:]')
           rsync -az --delete \
             --exclude=".git" \
             --exclude=".env*" \
             --exclude="node_modules" \
             --exclude=".next" \
-            -e "ssh -p $SSH_PORT -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=accept-new" \
-            ./ "$SSH_USER@$SSH_HOST:/var/www/forest-finance/"
+            -e "ssh -p $PORT -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null" \
+            ./ "$USER@$HOST:/var/www/forest-finance/"
 
       - name: Install, build, and restart PM2
         env:
@@ -68,5 +65,8 @@ jobs:
           SSH_PORT: ${{ secrets.SSH_PORT }}
           SSH_USER: ${{ secrets.SSH_USER }}
         run: |
-          ssh -p "$SSH_PORT" -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=accept-new "$SSH_USER@$SSH_HOST" \
+          HOST=$(printf '%s' "$SSH_HOST" | tr -d '[:space:]')
+          PORT=$(printf '%s' "$SSH_PORT" | tr -d '[:space:]')
+          USER=$(printf '%s' "$SSH_USER" | tr -d '[:space:]')
+          ssh -p "$PORT" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "$USER@$HOST" \
             "cd /var/www/forest-finance && corepack pnpm install --frozen-lockfile && corepack pnpm build && pm2 restart forest-finance --update-env"
