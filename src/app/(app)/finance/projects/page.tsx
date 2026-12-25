@@ -82,6 +82,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
       activeDivisionId={divisionId || null}
       canSwitchDivision={canSwitchDivision}
       initialRange={sp.range ?? null}
+      initialOpenNew={sp.new === "1"}
       showAll={showAll}
     />
   );

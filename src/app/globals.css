@@ -24,6 +24,10 @@ body {
   font-family: var(--font-sans), system-ui, Arial, sans-serif;
 }
 
+/* hide scrollbars on horizontal mobile tab/card strips */
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
 /* print: hide app chrome, show only the printable sheet */
 @media print {
   .no-print { display: none !important; }

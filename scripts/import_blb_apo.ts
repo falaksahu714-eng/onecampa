@@ -79,6 +79,7 @@ async function extractRows(bytes: Buffer): Promise<any[]> {
 
 (async () => {
   const { data: div } = await db.from("divisions").select("id").eq("code", "BLB").single();
+  if (!div) throw new Error("BLB division not found");
   const { data: ranges } = await db.from("ranges").select("id,name").eq("division_id", div.id);
   const rangeId = new Map((ranges ?? []).map((r: any) => [r.name, r.id]));
   const { data: admin } = await db.from("users").select("id").eq("division_id", div.id).eq("role", "admin").maybeSingle();

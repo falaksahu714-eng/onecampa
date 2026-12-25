@@ -91,10 +91,16 @@ RULES: amounts are absolute rupees (expand लाख). If the bill shows CGST% +
 export async function extractVoucherFromMedia(base64: string, mime: string): Promise<ExtractedVoucher> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error("Extraction is not configured (GEMINI_API_KEY missing).");
-  const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+  const model = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+  const generationConfig: Record<string, unknown> = {
+    responseMimeType: "application/json",
+    temperature: 0.1,
+    maxOutputTokens: 16384,
+    ...(model.startsWith("gemini-2.5") ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+  };
   const body = {
     contents: [{ parts: [{ text: VOUCHER_PROMPT }, { inline_data: { mime_type: mime, data: base64 } }] }],
-    generationConfig: { responseMimeType: "application/json", temperature: 0.1, maxOutputTokens: 16384, thinkingConfig: { thinkingBudget: 0 } },
+    generationConfig,
   };
   let lastErr = "";
   for (let attempt = 1; attempt <= 4; attempt++) {
@@ -177,19 +183,20 @@ export async function extractFromPdf(base64Pdf: string, ranges?: string[]): Prom
 async function runGenerate(pdfPart: Record<string, unknown>[], ranges?: string[]): Promise<ExtractResult> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error("Extraction is not configured (GEMINI_API_KEY missing).");
-  const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+  const model = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
 
+  const generationConfig: Record<string, unknown> = {
+    // NOTE: a strict responseSchema makes Gemini return {projects:[]} for some
+    // dense/varied coupe plans — JSON mode + the prompt's structure spec is more
+    // robust (fields are normalized on import). Schema kept for reference only.
+    responseMimeType: "application/json",
+    temperature: 0.1,
+    maxOutputTokens: 65536,          // dense multi-year coupe plans → avoid truncation
+    ...(model.startsWith("gemini-2.5") ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+  };
   const body = {
     contents: [{ parts: [{ text: buildPrompt(ranges) }, ...pdfPart] }],
-    generationConfig: {
-      // NOTE: a strict responseSchema makes Gemini return {projects:[]} for some
-      // dense/varied coupe plans — JSON mode + the prompt's structure spec is more
-      // robust (fields are normalized on import). Schema kept for reference only.
-      responseMimeType: "application/json",
-      temperature: 0.1,
-      maxOutputTokens: 65536,          // dense multi-year coupe plans → avoid truncation
-      thinkingConfig: { thinkingBudget: 0 }, // disable 2.5 "thinking" → ~5-10x faster
-    },
+    generationConfig,
   };
   void RESPONSE_SCHEMA;
 

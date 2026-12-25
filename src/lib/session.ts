@@ -40,7 +40,7 @@ export async function verifySession(token: string): Promise<Session | null> {
 export const cookieOptions = {
   httpOnly: true,
   sameSite: "lax" as const,
-  secure: process.env.NODE_ENV === "production",
+  secure: process.env.NODE_ENV === "production" && (process.env.NEXT_PUBLIC_SITE_URL?.startsWith("https://") ?? true),
   path: "/",
   maxAge: MAX_AGE,
 };

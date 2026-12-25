@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { KeyRound, Pencil, Plus } from "lucide-react";
 import { Button, Card, Badge, Modal, Field, Input, Select } from "@/components/ui";
+import { useLang } from "@/lib/lang";
 import { useToast, useConfirm } from "@/components/feedback";
 import type { Role } from "@/lib/types";
 import { createUser, updateUser, setActive, resetPassword } from "@/app/(app)/admin/users/actions";
@@ -56,20 +58,50 @@ export function AdminUsersClient({ users, ranges }: { users: UserRow[]; ranges: 
   }
 
   const editing = dialog?.mode === "edit" ? dialog.user : null;
+  const { lang } = useLang();
+  const isHi = lang === "hi";
 
   return (
-    <div className="p-6">
-      <header className="mb-5 flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-extrabold text-forest-dark">Users & Logins</h1>
-          <p className="text-sm text-black/50">Create and manage officer accounts · {users.length} users</p>
-        </div>
-        <Button onClick={() => setDialog({ mode: "new" })}>＋ New User</Button>
-      </header>
+    <div className="p-4 pb-24 md:p-6 md:pb-24">
+      <div className="mb-4 flex items-center gap-2">
+        <Input placeholder={isHi ? "नाम, ईमेल, परिक्षेत्र खोजें…" : "Search name, email, range…"} value={q} onChange={(e) => setQ(e.target.value)} className="min-w-0 flex-1" />
+        <Button onClick={() => setDialog({ mode: "new" })} className="inline-flex shrink-0 items-center gap-1.5">
+          <Plus className="h-4 w-4" /> {isHi ? "नया उपयोगकर्ता" : "New User"}
+        </Button>
+      </div>
 
-      <Input placeholder="Search name, email, range…" value={q} onChange={(e) => setQ(e.target.value)} className="mb-4 max-w-lg" />
+      {/* Mobile card list */}
+      <div className="space-y-2.5 md:hidden">
+        {filtered.map((u) => (
+          <Card key={u.id} className="space-y-2.5 p-3.5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="truncate text-sm font-bold text-forest-dark">{u.full_name}</div>
+                <div className="truncate text-xs text-black/50">{u.email}</div>
+              </div>
+              <Badge className={`shrink-0 ${ROLE_STYLE[u.role]}`}>{ROLE_LABEL[u.role]}</Badge>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 text-xs text-black/60">
+              {u.range_name && <span className="rounded-md bg-forest-tint px-2 py-0.5 text-[11px] font-medium text-forest-dark">{u.range_name}</span>}
+              {u.phone && <span className="tabular-nums">{u.phone}</span>}
+              {u.is_active
+                ? <Badge className="bg-green-100 text-green-800">Active</Badge>
+                : <Badge className="bg-gray-200 text-gray-600">Inactive</Badge>}
+              {u.must_change_password && <Badge className="bg-amber-100 text-amber-700">temp pw</Badge>}
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 border-t border-black/5 pt-2">
+              <Button size="sm" variant="ghost" onClick={() => setDialog({ mode: "edit", user: u })} className="inline-flex items-center gap-1"><Pencil className="h-3.5 w-3.5" /> Edit</Button>
+              <Button size="sm" variant="outline" onClick={() => reset(u)} className="inline-flex items-center gap-1"><KeyRound className="h-3.5 w-3.5" /> Reset</Button>
+              <Button size="sm" variant={u.is_active ? "danger" : "outline"} onClick={() => toggleActive(u)}>
+                {u.is_active ? "Deactivate" : "Activate"}
+              </Button>
+            </div>
+          </Card>
+        ))}
+      </div>
 
-      <Card className="overflow-hidden">
+      {/* Desktop table */}
+      <Card className="hidden overflow-hidden md:block">
         <table className="w-full text-sm">
           <thead className="bg-black/[.03] text-left text-[11px] uppercase text-black/45">
             <tr>
@@ -98,9 +130,9 @@ export function AdminUsersClient({ users, ranges }: { users: UserRow[]; ranges: 
                   {u.must_change_password && <Badge className="ml-1 bg-amber-100 text-amber-700">temp pw</Badge>}
                 </td>
                 <td className="px-4 py-2 text-right whitespace-nowrap">
-                  <Button size="sm" variant="ghost" onClick={() => setDialog({ mode: "edit", user: u })}>✎ Edit</Button>
-                  <Button size="sm" variant="outline" onClick={() => reset(u)}>🔑 Reset</Button>
-                  <Button size="sm" variant={u.is_active ? "danger" : "outline"} onClick={() => toggleActive(u)}>
+                  <Button size="sm" variant="ghost" onClick={() => setDialog({ mode: "edit", user: u })} className="inline-flex items-center gap-1"><Pencil className="h-3.5 w-3.5" /> Edit</Button>
+                  <Button size="sm" variant="outline" onClick={() => reset(u)} className="ml-1 inline-flex items-center gap-1"><KeyRound className="h-3.5 w-3.5" /> Reset</Button>
+                  <Button size="sm" variant={u.is_active ? "danger" : "outline"} onClick={() => toggleActive(u)} className="ml-1">
                     {u.is_active ? "Deactivate" : "Activate"}
                   </Button>
                 </td>

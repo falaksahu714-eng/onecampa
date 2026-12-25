@@ -156,7 +156,21 @@ const BALODABAZAR: DivisionConfig = {
   ],
 };
 
-const CONFIGS: Record<string, DivisionConfig> = { KWD: KAWARDHA, SUR: SURAJPUR, RAI: RAIGARH, DAN: DANTEWADA, BLB: BALODABAZAR };
+// ---- East Bhanupratappur (EBP) ----
+const EAST_BHANUPRATAPPUR: DivisionConfig = {
+  division: { name: "East Bhanupratappur Division", name_hi: "पूर्व भानुप्रतापपुर वनमंडल", code: "EBP" },
+  subDivisions: [
+    { name: "Sub Division Bhanupratappur", ranges: ["Bhanupratappur"] },
+  ],
+  officers: [
+    { full_name: "East Bhanupratappur Division Admin", email: "admin.ebp@forestfinance.in", phone: "9000030001", role: "admin" },
+    { full_name: "DFO East Bhanupratappur", email: "dfo.ebp@forestfinance.in", phone: "9000030002", role: "dfo" },
+    { full_name: "RFO Bhanupratappur (Maker)", email: "rfo.bhanupratappur@forestfinance.in", phone: "9000030003", role: "range_maker", range: "Bhanupratappur" },
+    { full_name: "SDO Bhanupratappur (Checker)", email: "sdo.bhanupratappur@forestfinance.in", phone: "9000030004", role: "range_checker", range: "Bhanupratappur" },
+  ],
+};
+
+const CONFIGS: Record<string, DivisionConfig> = { KWD: KAWARDHA, SUR: SURAJPUR, RAI: RAIGARH, DAN: DANTEWADA, BLB: BALODABAZAR, EBP: EAST_BHANUPRATAPPUR };
 
 function pickConfig(): DivisionConfig {
   const arg = process.argv.find((a) => a.startsWith("--division="));

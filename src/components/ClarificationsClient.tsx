@@ -2,7 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { Plus } from "lucide-react";
 import { Button, Card, Badge, Modal, Field, Input, Select } from "@/components/ui";
+import { useLang } from "@/lib/lang";
 import { CLARIFY_AUDIENCES } from "@/lib/clarify";
 import { createClarification, postReply, setResolved } from "@/app/(app)/clarifications/actions";
 
@@ -24,6 +26,8 @@ export function ClarificationsClient({
   threads, projects, canCreate, preselectProject, preselectSubject = null,
 }: { threads: ThreadVM[]; projects: { id: string; name: string }[]; canCreate: boolean; preselectProject: string | null; preselectSubject?: string | null }) {
   const router = useRouter();
+  const { lang } = useLang();
+  const isHi = lang === "hi";
   const [selId, setSelId] = useState<string | null>(threads[0]?.id ?? null);
   const [showNew, setShowNew] = useState((!!preselectProject || !!preselectSubject) && canCreate);
   const [reply, setReply] = useState("");
@@ -87,27 +91,29 @@ export function ClarificationsClient({
   }
 
   return (
-    <div className="p-6">
-      <header className="mb-4 flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-extrabold text-forest-dark">Clarifications</h1>
-          <p className="text-sm text-black/50">Ask a question on a project (or a general thread) — you choose who can see it.</p>
+    <div className="p-4 pb-24 md:p-6 md:pb-24">
+      {canCreate && (
+        <div className="mb-4">
+          <Button onClick={() => setShowNew(true)} className="inline-flex w-full items-center justify-center gap-1.5 py-2.5 sm:w-auto">
+            <Plus className="h-4 w-4" /> {isHi ? "नया स्पष्टीकरण" : "New clarification"}
+          </Button>
         </div>
-        {canCreate && <Button onClick={() => setShowNew(true)}>＋ New clarification</Button>}
-      </header>
+      )}
 
       {threads.length === 0 ? (
-        <Card className="p-10 text-center text-sm text-black/40">No clarifications visible to you yet.</Card>
+        <Card className="p-10 text-center text-sm text-black/40">
+          {isHi ? "अभी आपके लिए कोई स्पष्टीकरण उपलब्ध नहीं है।" : "No clarifications visible to you yet."}
+        </Card>
       ) : (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[320px_1fr]">
           {/* thread list */}
           <div className="space-y-2">
-            <Input placeholder="Search threads…" value={tq} onChange={(e) => setTq(e.target.value)} />
+            <Input placeholder={isHi ? "विषय खोजें…" : "Search threads…"} value={tq} onChange={(e) => setTq(e.target.value)} />
             <div className="flex gap-1">
               {(["all", "open", "answered", "resolved"] as const).map((s) => (
                 <button key={s} onClick={() => setTStatus(s)}
                   className={`rounded-lg px-2.5 py-1 text-xs font-semibold capitalize transition ${tStatus === s ? "bg-forest text-white" : "bg-white text-black/55 hover:bg-forest-tint"}`}>
-                  {s}
+                  {isHi ? ({ all: "सभी", open: "खुला", answered: "उत्तरित", resolved: "हल" }[s]) : s}
                 </button>
               ))}
             </div>

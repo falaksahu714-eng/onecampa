@@ -39,6 +39,7 @@ function voucherTag(text: string): string {
 
 (async () => {
   const { data: div } = await db.from("divisions").select("id").eq("code", "BLB").single();
+  if (!div) throw new Error("BLB division not found");
   const { data: projs } = await db.from("projects").select("id,name,range_id").eq("division_id", div.id).eq("source_pdf", "blb-apo-2025-26");
   const pids = (projs ?? []).map((p: any) => p.id);
   const { data: subs } = await db.from("subprojects").select("id,project_id").in("project_id", pids);

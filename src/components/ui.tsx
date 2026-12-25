@@ -43,16 +43,16 @@ export function Modal({
 }: { open: boolean; onClose: () => void; title: string; children: React.ReactNode; wide?: boolean }) {
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-[65] grid place-items-center bg-black/35 p-3 backdrop-blur-[2px] sm:p-4" onClick={onClose}>
       <div
-        className={cn("mt-10 w-full rounded-2xl bg-white shadow-xl", wide ? "max-w-2xl" : "max-w-md")}
+        className={cn("flex max-h-[90vh] w-full flex-col overflow-hidden rounded-2xl bg-white shadow-2xl", wide ? "max-w-2xl" : "max-w-md")}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-black/5 px-5 py-3">
+        <div className="flex shrink-0 items-center justify-between border-b border-black/5 px-4 py-3 sm:px-5">
           <h3 className="font-bold text-forest-dark">{title}</h3>
-          <button onClick={onClose} className="text-black/40 hover:text-black">✕</button>
+          <button onClick={onClose} className="rounded-md px-1.5 py-0.5 text-black/40 hover:bg-black/5 hover:text-black">✕</button>
         </div>
-        <div className="p-5">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">{children}</div>
       </div>
     </div>
   );

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Card, Badge, Modal, Field, Input, Select } from "@/components/ui";
 import { useToast, usePrompt } from "@/components/feedback";
+import { useLang } from "@/lib/lang";
 import { addBeat, addCircle, addCompartment, bulkAddCompartments, deleteBeat, deleteCircle, deleteCompartment } from "@/app/(app)/admin/areas/actions";
 
 interface Circle { id: string; name: string; }
@@ -19,6 +20,23 @@ export function AreasClient({ ranges }: { ranges: RangeNode[] }) {
   const prompt = usePrompt();
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [bulk, setBulk] = useState<RangeNode | null>(null);
+  const [q, setQ] = useState("");
+  const { lang } = useLang();
+  const isHi = lang === "hi";
+  const needle = q.trim().toLowerCase();
+  const filtered = needle
+    ? ranges.filter((r) =>
+        [
+          r.name,
+          r.sub_division,
+          ...r.beats.flatMap((b) => [b.name, ...b.circles.map((c) => c.name)]),
+          ...r.compartments.map((c) => `${c.ctype} ${c.number}`),
+        ]
+          .join(" ")
+          .toLowerCase()
+          .includes(needle)
+      )
+    : ranges;
   const toggle = (id: string) => setOpen((o) => ({ ...o, [id]: !o[id] }));
   const refresh = () => router.refresh();
   const wrap = async (fn: () => Promise<any>) => { try { await fn(); refresh(); } catch (e: any) { toast.error(e.message); } };
@@ -35,23 +53,34 @@ export function AreasClient({ ranges }: { ranges: RangeNode[] }) {
   }
 
   return (
-    <div className="p-6">
-      <header className="mb-5">
-        <h1 className="text-2xl font-extrabold text-forest-dark">Areas</h1>
-        <p className="text-sm text-black/50">Division → range → beat → circle → compartment (वनकक्ष)</p>
-      </header>
+    <div className="p-4 pb-24 md:p-6 md:pb-24">
+      <div className="mb-4">
+        <Input
+          placeholder={isHi ? "परिक्षेत्र, उप-वनमंडल, बीट, परिसर, कक्ष खोजें…" : "Search range, sub-division, beat, circle, compartment…"}
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+        />
+      </div>
 
       <div className="space-y-3">
-        {ranges.map((r) => (
+        {filtered.length === 0 ? (
+          <Card className="p-8 text-center text-sm text-black/40">No areas match.</Card>
+        ) : filtered.map((r) => (
           <Card key={r.id} className="overflow-hidden">
-            <div className="flex items-center gap-2 px-4 py-3">
-              <button onClick={() => toggle(r.id)} className="text-forest">{open[r.id] ? "▾" : "▸"}</button>
-              <div className="flex-1 cursor-pointer" onClick={() => toggle(r.id)}>
-                <div className="font-bold text-forest-dark">{r.name}</div>
-                <div className="text-xs text-black/45">{r.sub_division} · {r.beats.length} beats · {r.compartments.length} compartments</div>
+            <div className="flex flex-col gap-2.5 p-3.5 md:flex-row md:items-center md:gap-2 md:px-4 md:py-3">
+              <div className="flex min-w-0 flex-1 items-start gap-2 md:items-center">
+                <button onClick={() => toggle(r.id)} className="mt-0.5 shrink-0 text-forest md:mt-0" aria-label={open[r.id] ? "Collapse" : "Expand"}>
+                  {open[r.id] ? "▾" : "▸"}
+                </button>
+                <div className="min-w-0 flex-1 cursor-pointer" onClick={() => toggle(r.id)}>
+                  <div className="truncate font-bold text-forest-dark">{r.name}</div>
+                  <div className="text-xs text-black/45">{r.sub_division} · {r.beats.length} beats · {r.compartments.length} compartments</div>
+                </div>
               </div>
-              <Button size="sm" variant="outline" onClick={() => setBulk(r)}>⇪ Bulk compartments</Button>
-              <Button size="sm" variant="ghost" onClick={() => addBeatPrompt(r.id)}>＋ Beat</Button>
+              <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                <Button size="sm" variant="outline" onClick={() => setBulk(r)}>⇪ Bulk compartments</Button>
+                <Button size="sm" variant="ghost" onClick={() => addBeatPrompt(r.id)}>＋ Beat</Button>
+              </div>
             </div>
 
             {open[r.id] && (

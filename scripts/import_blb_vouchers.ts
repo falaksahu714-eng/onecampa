@@ -110,6 +110,8 @@ function gatherImages(dirs: string[]): string[] {
   const dirs = process.argv.slice(2);
   if (!dirs.length) { console.error("usage: import_blb_vouchers.ts <dir> [dir2 ...]"); process.exit(1); }
   const { data: div } = await db.from("divisions").select("id").eq("code", DIV_CODE).single();
+  if (!div) throw new Error(`${DIV_CODE} division not found`);
+  const divId = div.id;
   const { data: ranges } = await db.from("ranges").select("id,name").eq("division_id", div.id);
   const rangeId = new Map((ranges ?? []).map((r: any) => [r.name, r.id]));
   const defaultRange = (process.env.DEFAULT_RANGE && rangeId.get(process.env.DEFAULT_RANGE)) || rangeId.get("Balodabazar") || (ranges ?? [])[0]?.id;
@@ -140,7 +142,7 @@ function gatherImages(dirs: string[]): string[] {
         const rid = (ex.range && rangeId.get(engRange(ex.range) || "")) || defaultRange;
         const challan = prefix + String(++challanN).padStart(4, "0");
         const { data: v, error } = await db.from("vouchers").insert({
-          challan_no: challan, division_id: div.id, range_id: rid,
+          challan_no: challan, division_id: divId, range_id: rid,
           project_id: null, subproject_id: null, work_id: null, project_name: null,
           head_of_service: (ex.head_of_service || "").toString().trim() || null,
           narrative: narrative || null, payee_name: null, payee_contact: null, particulars: [],

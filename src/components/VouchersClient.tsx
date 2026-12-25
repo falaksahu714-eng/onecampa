@@ -2,9 +2,30 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
+import {
+  Ban,
+  Banknote,
+  Calendar,
+  CheckCircle2,
+  CreditCard,
+  Folder,
+  FolderPlus,
+  MessageSquare,
+  Paperclip,
+  Pencil,
+  Plus,
+  PlusCircle,
+  Printer,
+  RotateCcw,
+  SlidersHorizontal,
+  Undo2,
+  Upload,
+} from "lucide-react";
 import { Button, Card, StatusBadge, Modal, Field, Input, Select } from "@/components/ui";
 import { useToast } from "@/components/feedback";
 import { fmt, fmtL, rupeesWords, todayISO } from "@/lib/utils";
+import { useLang } from "@/lib/lang";
 import type { Role, VoucherParticular, WorkCategory } from "@/lib/types";
 import type { ExtractedVoucher } from "@/lib/gemini";
 import { raiseVoucher, editVoucher, certifyVoucher, passVoucher, returnVoucher, cancelVoucher, markVoucherPaid, unmarkVoucherPaid } from "@/app/(app)/finance/vouchers/actions";
@@ -33,22 +54,33 @@ interface Voucher {
 
 const FILTERS = ["all", "pending", "raised", "certified", "passed", "returned", "cancelled"] as const;
 type Filter = (typeof FILTERS)[number];
+const FILTER_HI: Record<Filter, string> = {
+  all: "सभी",
+  pending: "लंबित",
+  raised: "प्रस्तुत",
+  certified: "सत्यापित",
+  passed: "स्वीकृत",
+  returned: "लौटाया गया",
+  cancelled: "रद्द",
+};
 const isPending = (v: Voucher) => v.status === "raised" || v.status === "certified";
 const monthOf = (v: Voucher) => String(v.passed_at || v.created_at).slice(0, 7);
 const countFor = (vs: Voucher[], f: Filter) =>
   f === "all" ? vs.length : f === "pending" ? vs.filter(isPending).length : vs.filter((v) => v.status === f).length;
 
 export function VouchersClient({
-  vouchers, picker, ranges, vendors, role, rangeId, perms, prefill,
+  vouchers, picker, ranges, vendors, role, rangeId, perms, prefill, initialOpenNew = false,
   initialFilter = null, initialMonth = null, initialProjectFilter = null, initialSubprojectFilter = null,
 }: {
   vouchers: Voucher[]; picker: PickerProject[]; ranges: RangeOpt[]; vendors: Vendor[]; role: Role; rangeId: string | null;
-  perms: { raise: boolean; certify: boolean; pass: boolean }; prefill: Prefill | null;
+  perms: { raise: boolean; certify: boolean; pass: boolean }; prefill: Prefill | null; initialOpenNew?: boolean;
   initialFilter?: string | null; initialMonth?: string | null;
   initialProjectFilter?: string | null; initialSubprojectFilter?: string | null;
 }) {
   const router = useRouter();
   const toast = useToast();
+  const { lang } = useLang();
+  const isHi = lang === "hi";
   const isAdmin = role === "admin" || role === "super_admin";
   const canAttach = role !== "ceo_campa" && role !== "ccf";
   const [attachFor, setAttachFor] = useState<Voucher | null>(null);
@@ -71,7 +103,8 @@ export function VouchersClient({
   );
   const [month, setMonth] = useState<string | null>(initialMonth);
   const [editing, setEditing] = useState<Voucher | null>(null);
-  const [showBuilder, setShowBuilder] = useState(!!prefill && perms.raise);
+  const [showBuilder, setShowBuilder] = useState((!!prefill || !!initialOpenNew) && perms.raise);
+  const [fabOpen, setFabOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   // AI voucher upload (image/PDF → Gemini extract → prefill builder, keep original as attachment)
   const uploadRef = useRef<HTMLInputElement>(null);
@@ -87,7 +120,7 @@ export function VouchersClient({
   const [amtA, setAmtA] = useState("");
   const [amtB, setAmtB] = useState("");
   const [showFilters, setShowFilters] = useState(false);
-  const advActive = [rangeF, typeF, dateFrom, dateTo, amtOp !== "any" ? "1" : ""].filter(Boolean).length;
+  const advActive = [filter !== "all" ? "1" : "", rangeF, typeF, dateFrom, dateTo, amtOp !== "any" ? "1" : ""].filter(Boolean).length;
 
   // apply optimistic overrides on top of server data
   const vdata = useMemo(
@@ -181,93 +214,151 @@ export function VouchersClient({
   }
 
   return (
-    <div className="p-6">
-      <header className="mb-4 flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-extrabold text-forest-dark">Vouchers (IX-59)</h1>
-          <p className="text-sm text-black/50">Raise → certify → pass & disburse</p>
-        </div>
-        {perms.raise && (
-          <div className="flex items-center gap-2">
-            <input ref={uploadRef} type="file" accept="image/*,application/pdf" className="hidden" onChange={onUploadVoucher} />
-            <Button variant="outline" disabled={uploading} onClick={() => uploadRef.current?.click()}>{uploading ? "Reading…" : "⬆ Upload voucher"}</Button>
-            <Button onClick={openNew}>＋ New Voucher</Button>
-          </div>
-        )}
-      </header>
+    <div className="p-4 pb-24 md:p-6 md:pb-24">
+      {perms.raise && (
+        <input ref={uploadRef} type="file" accept="image/*,application/pdf" className="hidden" onChange={onUploadVoucher} />
+      )}
 
-      <div className="mb-4 flex flex-wrap items-center gap-1">
-        {FILTERS.map((f) => (
-          <button key={f} onClick={() => setFilter(f)}
-            className={`rounded-lg px-3 py-1.5 text-sm font-semibold capitalize ${filter === f ? "bg-forest text-white" : "bg-white text-black/60 hover:bg-forest-tint"}`}>
-            {f} ({countFor(scoped, f)})
-          </button>
-        ))}
-        {projectFilter && (
-          <button onClick={() => { setProjectFilter(null); setSubFilter(null); router.replace("/finance/vouchers"); }} title="Clear project filter"
-            className="ml-1 inline-flex items-center gap-1 rounded-full bg-forest-tint px-3 py-1.5 text-sm font-semibold text-forest-dark hover:bg-forest/20">
-            📁 {projectFilterName}{subFilter ? " · subproject" : ""} ✕
-          </button>
-        )}
-        {month && (
-          <button onClick={() => setMonth(null)} title="Clear month filter"
-            className="ml-1 inline-flex items-center gap-1 rounded-full bg-forest-tint px-3 py-1.5 text-sm font-semibold text-forest-dark hover:bg-forest/20">
-            📅 {month} ✕
-          </button>
-        )}
-      </div>
-
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <Input placeholder="Search payee, challan, project…" value={q} onChange={(e) => setQ(e.target.value)} className="max-w-xs" />
+      <div className="mb-3 flex items-center gap-2">
+        <Input placeholder={isHi ? "भुगतानकर्ता, चालान, परियोजना खोजें…" : "Search payee, challan, project…"} value={q} onChange={(e) => setQ(e.target.value)} className="min-w-0 flex-1 sm:max-w-sm" />
         <button onClick={() => setShowFilters((s) => !s)}
-          className={`rounded-lg border px-3 py-2 text-sm font-semibold transition ${showFilters || advActive ? "border-forest bg-forest-tint text-forest-dark" : "border-black/10 bg-white text-black/60 hover:bg-forest-tint"}`}>
-          ⚙ Filters{advActive ? ` (${advActive})` : ""}
+          className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-semibold transition ${showFilters || advActive ? "border-forest bg-forest-tint text-forest-dark" : "border-black/10 bg-white text-black/60 hover:bg-forest-tint"}`}>
+          <SlidersHorizontal className="h-3.5 w-3.5" />
+          {isHi ? "फ़िल्टर" : "Filters"}{advActive ? ` (${advActive})` : ""}
         </button>
         {(q || advActive || month) && (
-          <button onClick={() => { setQ(""); setRangeF(""); setTypeF(""); setDateFrom(""); setDateTo(""); setAmtOp("any"); setAmtA(""); setAmtB(""); setMonth(null); }} className="text-xs font-semibold text-forest hover:underline">Clear all</button>
+          <button onClick={() => { setQ(""); setFilter("all"); setRangeF(""); setTypeF(""); setDateFrom(""); setDateTo(""); setAmtOp("any"); setAmtA(""); setAmtB(""); setMonth(null); }} className="shrink-0 text-xs font-semibold text-forest hover:underline">{isHi ? "साफ़ करें" : "Clear"}</button>
         )}
       </div>
 
+      {/* Desktop status tab bar */}
+      <div className="mb-4 hidden flex-nowrap items-center gap-1 border-b border-black/10 md:flex">
+        {FILTERS.map((f) => {
+          const active = filter === f;
+          const cnt = countFor(scoped, f);
+          return (
+            <button
+              key={f}
+              type="button"
+              onClick={() => setFilter(f)}
+              className={`shrink-0 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm capitalize transition ${
+                active
+                  ? "border-forest font-bold text-forest-dark"
+                  : "border-transparent font-medium text-black/55 hover:text-forest-dark"
+              }`}
+            >
+              {isHi ? FILTER_HI[f] : f} <span className="tabular-nums text-xs opacity-75">({cnt})</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {(projectFilter || month) && (
+        <div className="mb-3 flex flex-wrap items-center gap-1.5">
+          {projectFilter && (
+            <button onClick={() => { setProjectFilter(null); setSubFilter(null); router.replace("/finance/vouchers"); }} title="Clear project filter"
+              className="inline-flex items-center gap-1.5 rounded-full bg-forest-tint px-3 py-1 text-xs font-semibold text-forest-dark hover:bg-forest/20">
+              <Folder className="h-3 w-3" /> {projectFilterName}{subFilter ? " · subproject" : ""} ✕
+            </button>
+          )}
+          {month && (
+            <button onClick={() => setMonth(null)} title="Clear month filter"
+              className="inline-flex items-center gap-1.5 rounded-full bg-forest-tint px-3 py-1 text-xs font-semibold text-forest-dark hover:bg-forest/20">
+              <Calendar className="h-3 w-3" /> {month} ✕
+            </button>
+          )}
+        </div>
+      )}
+
       {showFilters && (
-        <Card className="mb-4 grid grid-cols-1 gap-4 p-4 md:grid-cols-2 lg:grid-cols-4">
-          <div>
-            <div className="mb-1 text-xs font-semibold text-black/60">Amount (₹)</div>
-            <div className="flex gap-1.5">
-              <Select value={amtOp} onChange={(e) => setAmtOp(e.target.value)} className="max-w-[110px]">
-                <option value="any">Any</option>
-                <option value="gt">Greater than</option>
-                <option value="lt">Less than</option>
-                <option value="between">Between</option>
-              </Select>
-              {amtOp !== "any" && <Input type="number" placeholder={amtOp === "between" ? "min" : "amount"} value={amtA} onChange={(e) => setAmtA(e.target.value)} />}
-              {amtOp === "between" && <Input type="number" placeholder="max" value={amtB} onChange={(e) => setAmtB(e.target.value)} />}
+        <div
+          className="fixed inset-0 z-[55] grid place-items-center bg-black/25 p-4 backdrop-blur-[2px]"
+          onClick={() => setShowFilters(false)}
+        >
+          <Card
+            className="w-full max-w-lg space-y-4 p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-extrabold text-forest-dark">{isHi ? "फ़िल्टर" : "Filters"}</h2>
+              <button
+                type="button"
+                onClick={() => setShowFilters(false)}
+                aria-label="Close filters"
+                className="rounded-md px-1.5 py-0.5 text-sm text-black/45 hover:bg-black/5 hover:text-black"
+              >
+                ✕
+              </button>
             </div>
-          </div>
-          <div>
-            <div className="mb-1 text-xs font-semibold text-black/60">Date from</div>
-            <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
-          </div>
-          <div>
-            <div className="mb-1 text-xs font-semibold text-black/60">Date to</div>
-            <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
-          </div>
-          <div>
-            <div className="mb-1 text-xs font-semibold text-black/60">Range</div>
-            <Select value={rangeF} onChange={(e) => setRangeF(e.target.value)}>
-              <option value="">All ranges</option>
-              {ranges.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-            </Select>
-          </div>
-          <div>
-            <div className="mb-1 text-xs font-semibold text-black/60">Work type</div>
-            <Select value={typeF} onChange={(e) => setTypeF(e.target.value)}>
-              <option value="">All types</option>
-              <option value="labour">Labour</option>
-              <option value="composite">Composite</option>
-              <option value="material">Material</option>
-            </Select>
-          </div>
-        </Card>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="sm:col-span-2">
+                <div className="mb-1 text-xs font-semibold text-black/60">{isHi ? "स्थिति" : "Status"}</div>
+                <Select
+                  value={filter}
+                  onChange={(e) => setFilter(e.target.value as Filter)}
+                  className="font-semibold capitalize text-forest-dark"
+                >
+                  {FILTERS.map((f) => (
+                    <option key={f} value={f} className="capitalize">
+                      {isHi ? FILTER_HI[f] : f[0].toUpperCase() + f.slice(1)} ({countFor(scoped, f)})
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <div className="sm:col-span-2">
+                <div className="mb-1 text-xs font-semibold text-black/60">{isHi ? "राशि (₹)" : "Amount (₹)"}</div>
+                <div className="flex gap-1.5">
+                  <Select value={amtOp} onChange={(e) => setAmtOp(e.target.value)} className="max-w-[120px]">
+                    <option value="any">{isHi ? "कोई भी" : "Any"}</option>
+                    <option value="gt">{isHi ? "से अधिक" : "Greater than"}</option>
+                    <option value="lt">{isHi ? "से कम" : "Less than"}</option>
+                    <option value="between">{isHi ? "के बीच" : "Between"}</option>
+                  </Select>
+                  {amtOp !== "any" && <Input type="number" placeholder={amtOp === "between" ? (isHi ? "न्यूनतम" : "min") : (isHi ? "राशि" : "amount")} value={amtA} onChange={(e) => setAmtA(e.target.value)} />}
+                  {amtOp === "between" && <Input type="number" placeholder={isHi ? "अधिकतम" : "max"} value={amtB} onChange={(e) => setAmtB(e.target.value)} />}
+                </div>
+              </div>
+              <div>
+                <div className="mb-1 text-xs font-semibold text-black/60">{isHi ? "प्रारंभ तिथि" : "Date from"}</div>
+                <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
+              </div>
+              <div>
+                <div className="mb-1 text-xs font-semibold text-black/60">{isHi ? "अंतिम तिथि" : "Date to"}</div>
+                <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
+              </div>
+              <div>
+                <div className="mb-1 text-xs font-semibold text-black/60">{isHi ? "परिक्षेत्र" : "Range"}</div>
+                <Select value={rangeF} onChange={(e) => setRangeF(e.target.value)}>
+                  <option value="">{isHi ? "सभी परिक्षेत्र" : "All ranges"}</option>
+                  {ranges.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                </Select>
+              </div>
+              <div>
+                <div className="mb-1 text-xs font-semibold text-black/60">{isHi ? "कार्य प्रकार" : "Work type"}</div>
+                <Select value={typeF} onChange={(e) => setTypeF(e.target.value)}>
+                  <option value="">{isHi ? "सभी प्रकार" : "All types"}</option>
+                  <option value="labour">{isHi ? "श्रम" : "Labour"}</option>
+                  <option value="composite">{isHi ? "मिश्रित" : "Composite"}</option>
+                  <option value="material">{isHi ? "सामग्री" : "Material"}</option>
+                </Select>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              {advActive > 0 && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => { setFilter("all"); setRangeF(""); setTypeF(""); setDateFrom(""); setDateTo(""); setAmtOp("any"); setAmtA(""); setAmtB(""); }}
+                >
+                  {isHi ? "रीसेट" : "Reset"}
+                </Button>
+              )}
+              <Button type="button" onClick={() => setShowFilters(false)}>{isHi ? "हो गया" : "Done"}</Button>
+            </div>
+          </Card>
+        </div>
       )}
 
       {list.length === 0 ? (
@@ -282,40 +373,46 @@ export function VouchersClient({
             const canBank = perms.pass && v.status === "passed";
             const canCancel = isAdmin && v.status !== "cancelled";
             return (
-              <Card key={v.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
-                <div className="min-w-[180px] flex-1">
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-forest-dark">{v.challan_no}</span>
-                    <StatusBadge status={v.status} />
-                    {v.bank_paid && (
-                      <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-700" title={v.bank_ref ? `UTR/Ref: ${v.bank_ref}` : "Paid in bank"}>
-                        💳 Paid in bank
-                      </span>
-                    )}
+              <Card key={v.id} className="flex flex-col gap-2.5 p-3.5 md:flex-row md:items-center md:justify-between md:gap-4 md:px-4 md:py-3">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-start justify-between gap-2 md:block">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-bold tabular-nums text-forest-dark">{v.challan_no}</span>
+                      <StatusBadge status={v.status} />
+                      {v.bank_paid && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-700" title={v.bank_ref ? `UTR/Ref: ${v.bank_ref}` : "Paid in bank"}>
+                          <CreditCard className="h-3 w-3" /> Paid in bank
+                        </span>
+                      )}
+                    </div>
+                    <div className="shrink-0 text-right md:hidden">
+                      <div className="text-sm font-extrabold tabular-nums text-forest-dark">{fmt(v.total_amount)}</div>
+                      <div className="text-[11px] tabular-nums text-black/40">{new Date(v.created_at).toLocaleDateString("en-IN")}</div>
+                    </div>
                   </div>
-                  <div className="text-xs text-black/50">
-                    {v.payee_name || (v.narrative ? v.narrative.split("\n")[0].slice(0, 60) : "—")}
+                  <div className="mt-1 line-clamp-2 text-xs text-black/55">
+                    {v.payee_name || (v.narrative ? v.narrative.split("\n")[0].slice(0, 80) : "—")}
                     {v.return_remark ? <span className={v.status === "cancelled" ? "text-slate-600" : "text-red-600"}> · {v.status === "cancelled" ? "cancelled" : "returned"}: {v.return_remark}</span> : ""}
                   </div>
                 </div>
-                <div className="text-right">
-                  <div className="font-extrabold">{fmt(v.total_amount)}</div>
-                  <div className="text-[11px] text-black/40">{new Date(v.created_at).toLocaleDateString("en-IN")}</div>
+                <div className="hidden shrink-0 text-right md:block">
+                  <div className="font-extrabold tabular-nums">{fmt(v.total_amount)}</div>
+                  <div className="text-[11px] tabular-nums text-black/40">{new Date(v.created_at).toLocaleDateString("en-IN")}</div>
                 </div>
-                <div className="flex flex-wrap gap-1">
-                  <a href={`/finance/vouchers/${v.id}/print`} target="_blank" rel="noreferrer"><Button size="sm" variant="outline">🖨 Print</Button></a>
-                  <a href={`/clarifications?${v.project_id ? `project=${v.project_id}&` : ""}subject=${encodeURIComponent(`Voucher ${v.challan_no}: `)}`} title="Raise a clarification about this voucher"><Button size="sm" variant="ghost">💬 Clarify</Button></a>
-                  {canAttach && <Button size="sm" variant="ghost" onClick={() => setAttachFor(v)}>📎 Files{v.attachments?.length ? ` (${v.attachments.length})` : ""}</Button>}
-                  {canEdit && <Button size="sm" variant="ghost" onClick={() => openEdit(v)}>✎ Edit</Button>}
-                  {canCertify && <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => certifyVoucher(v.id), "Voucher certified", { id: v.id, patch: { status: "certified" } })}>✅ Certify</Button>}
-                  {canPass && <Button size="sm" disabled={busy} onClick={() => run(() => passVoucher(v.id), "Voucher passed & disbursed", { id: v.id, patch: { status: "passed" } })}>💵 Pass</Button>}
-                  {canBank && !v.bank_paid && <Button size="sm" variant="outline" disabled={busy} onClick={() => openBank(v)}>💳 Mark paid</Button>}
-                  {canBank && v.bank_paid && <Button size="sm" variant="ghost" disabled={busy} onClick={() => run(() => unmarkVoucherPaid(v.id), "Bank payment cleared", { id: v.id, patch: { bank_paid: false, bank_ref: null, bank_paid_at: null } })}>↺ Undo paid</Button>}
+                <div className="flex flex-wrap items-center gap-1.5 border-t border-black/5 pt-2 md:border-t-0 md:pt-0">
+                  <a href={`/finance/vouchers/${v.id}/print`} target="_blank" rel="noreferrer"><Button size="sm" variant="outline" className="inline-flex items-center gap-1.5"><Printer className="h-3.5 w-3.5" />{isHi ? "प्रिंट" : "Print"}</Button></a>
+                  <a href={`/clarifications?${v.project_id ? `project=${v.project_id}&` : ""}subject=${encodeURIComponent(`Voucher ${v.challan_no}: `)}`} title="Raise a clarification about this voucher"><Button size="sm" variant="ghost" className="inline-flex items-center gap-1.5"><MessageSquare className="h-3.5 w-3.5" />{isHi ? "स्पष्टीकरण" : "Clarify"}</Button></a>
+                  {canAttach && <Button size="sm" variant="ghost" onClick={() => setAttachFor(v)} className="inline-flex items-center gap-1.5"><Paperclip className="h-3.5 w-3.5" />{isHi ? "फ़ाइलें" : "Files"}{v.attachments?.length ? ` (${v.attachments.length})` : ""}</Button>}
+                  {canEdit && <Button size="sm" variant="ghost" onClick={() => openEdit(v)} className="inline-flex items-center gap-1.5"><Pencil className="h-3.5 w-3.5" />{isHi ? "संपादित करें" : "Edit"}</Button>}
+                  {canCertify && <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => certifyVoucher(v.id), "Voucher certified", { id: v.id, patch: { status: "certified" } })} className="inline-flex items-center gap-1.5"><CheckCircle2 className="h-3.5 w-3.5" />{isHi ? "सत्यापित करें" : "Certify"}</Button>}
+                  {canPass && <Button size="sm" disabled={busy} onClick={() => run(() => passVoucher(v.id), "Voucher passed & disbursed", { id: v.id, patch: { status: "passed" } })} className="inline-flex items-center gap-1.5"><Banknote className="h-3.5 w-3.5" />{isHi ? "स्वीकृत करें" : "Pass"}</Button>}
+                  {canBank && !v.bank_paid && <Button size="sm" variant="outline" disabled={busy} onClick={() => openBank(v)} className="inline-flex items-center gap-1.5"><CreditCard className="h-3.5 w-3.5" />{isHi ? "भुगतान दर्ज करें" : "Mark paid"}</Button>}
+                  {canBank && v.bank_paid && <Button size="sm" variant="ghost" disabled={busy} onClick={() => run(() => unmarkVoucherPaid(v.id), "Bank payment cleared", { id: v.id, patch: { bank_paid: false, bank_ref: null, bank_paid_at: null } })} className="inline-flex items-center gap-1.5"><RotateCcw className="h-3.5 w-3.5" />{isHi ? "भुगतान हटाएं" : "Undo paid"}</Button>}
                   {canReturn && (
-                    <Button size="sm" variant="danger" disabled={busy} onClick={() => { setReturnRemark(""); setReturnFor(v); }}>↩ Return</Button>
+                    <Button size="sm" variant="danger" disabled={busy} onClick={() => { setReturnRemark(""); setReturnFor(v); }} className="inline-flex items-center gap-1.5"><Undo2 className="h-3.5 w-3.5" />{isHi ? "लौटाएं" : "Return"}</Button>
                   )}
                   {canCancel && (
-                    <Button size="sm" variant="danger" disabled={busy} onClick={() => { setCancelReason(""); setCancelFor(v); }}>⊘ Cancel</Button>
+                    <Button size="sm" variant="danger" disabled={busy} onClick={() => { setCancelReason(""); setCancelFor(v); }} className="inline-flex items-center gap-1.5"><Ban className="h-3.5 w-3.5" />{isHi ? "रद्द करें" : "Cancel"}</Button>
                   )}
                 </div>
               </Card>
@@ -380,6 +477,58 @@ export function VouchersClient({
           </div>
         </div>
       </Modal>
+
+      {perms.raise && (
+        <>
+          {fabOpen && (
+            <div
+              className="fixed inset-0 z-[55] bg-black/15 backdrop-blur-[1px]"
+              onClick={() => setFabOpen(false)}
+              aria-hidden
+            />
+          )}
+          <div className="no-print fixed bottom-5 right-5 z-[60] flex flex-col items-end gap-2.5">
+            {fabOpen && (
+              <div className="flex flex-col items-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => { setFabOpen(false); openNew(); }}
+                  className="inline-flex items-center gap-2.5 rounded-xl border border-black/10 bg-white px-4 py-2.5 text-sm font-bold text-forest-dark shadow-lg transition hover:bg-forest-tint active:scale-95"
+                >
+                  <PlusCircle className="h-4 w-4 text-forest" />
+                  {isHi ? "नया वाउचर" : "New Voucher"}
+                </button>
+                <Link
+                  href="/finance/projects?new=1"
+                  onClick={() => setFabOpen(false)}
+                  className="inline-flex items-center gap-2.5 rounded-xl border border-black/10 bg-white px-4 py-2.5 text-sm font-bold text-forest-dark shadow-lg transition hover:bg-forest-tint active:scale-95"
+                >
+                  <FolderPlus className="h-4 w-4 text-forest" />
+                  {isHi ? "नई परियोजना" : "New Project"}
+                </Link>
+                <button
+                  type="button"
+                  disabled={uploading}
+                  onClick={() => { setFabOpen(false); uploadRef.current?.click(); }}
+                  className="inline-flex items-center gap-2.5 rounded-xl border border-black/10 bg-white px-4 py-2.5 text-sm font-bold text-forest-dark shadow-lg transition hover:bg-forest-tint active:scale-95 disabled:opacity-50"
+                >
+                  <Upload className="h-4 w-4 text-forest" />
+                  {uploading ? (isHi ? "पढ़ रहा है…" : "Reading…") : (isHi ? "वाउचर अपलोड करें" : "Upload voucher")}
+                </button>
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => setFabOpen((o) => !o)}
+              aria-label={fabOpen ? "Close quick actions" : "Open quick actions"}
+              aria-expanded={fabOpen}
+              className="grid h-14 w-14 place-items-center rounded-full bg-forest text-white shadow-xl ring-2 ring-white transition hover:bg-forest-dark active:scale-95"
+            >
+              <Plus className={`h-6 w-6 transition-transform duration-200 ${fabOpen ? "rotate-45" : ""}`} />
+            </button>
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -482,7 +631,7 @@ function Builder({
   }
 
   return (
-    <Modal open onClose={onClose} title={initial ? `Edit ${initial.challan_no}` : "New Voucher (IX-59)"} wide>
+    <Modal open onClose={onClose} title={initial ? `Edit ${initial.challan_no}` : "New Voucher"} wide>
       <div className="space-y-3">
         {needsRange && (
           <Field label="Range * (you are division-level, choose the range)">
@@ -503,7 +652,7 @@ function Builder({
               const rp = picker.find((p) => p.id === a.project_id);
               const rs = rp?.subprojects.find((s) => s.id === a.subproject_id);
               return (
-                <div key={i} className={`grid items-center gap-1 ${singleAlloc ? "grid-cols-3" : "grid-cols-[1fr_1fr_1fr_90px_24px]"}`}>
+                <div key={i} className={`grid items-center gap-2 ${singleAlloc ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-1 sm:grid-cols-[1fr_1fr_1fr_90px_24px]"}`}>
                   <Select value={a.project_id} onChange={(e) => setAlloc(i, { project_id: e.target.value })}>
                     <option value="">— unmapped —</option>
                     {picker.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -534,19 +683,19 @@ function Builder({
         </Field>
 
         {/* the whole particulars go here as free text, exactly as written on the voucher */}
-        <div className="rounded-xl border border-forest/30 bg-forest-tint/50 px-4 py-3">
+        <div className="rounded-xl border border-forest/30 bg-forest-tint/50 p-3 sm:px-4">
           <div className="mb-1 text-xs font-bold uppercase tracking-wide text-forest-dark">Voucher content (particulars)</div>
-          <textarea value={content} onChange={(e) => setContent(e.target.value)} rows={10}
-            className="w-full rounded-lg border border-black/10 px-3 py-2 text-sm leading-relaxed outline-none focus:border-forest focus:ring-2 focus:ring-forest/20"
+          <textarea value={content} onChange={(e) => setContent(e.target.value)} rows={6}
+            className="w-full rounded-lg border border-black/10 bg-white px-3 py-2 text-sm leading-relaxed outline-none focus:border-forest focus:ring-2 focus:ring-forest/20"
             placeholder={"Type the full particulars exactly as on the voucher — payee, work description, item/rate/amount lines, GST/TDS breakdown, etc.\n\ne.g. राशि भुगतान किया गया GEETA AROGYA AGENCY … के बिल क्रं 0519 दिनांक 02.06.2026 के द्वारा …\n1. FIRST AID BOX — 115 × 2169.50 = 249492.50\nCGST 9% / SGST 9% …  TDS 2% …"} />
         </div>
 
-        <div className="flex items-center justify-between rounded-xl border border-black/5 bg-forest-tint px-4 py-3">
-          <div className="flex-1">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-black/5 bg-forest-tint px-3.5 py-3 sm:px-4">
+          <div className="min-w-0 flex-1">
             <div className="text-[11px] uppercase tracking-wide text-black/50">Amount ₹ (payable)</div>
             <div className="text-xs text-black/50">{total ? rupeesWords(total) : "—"}</div>
           </div>
-          <Input type="number" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0" className="max-w-[180px] text-right text-lg font-extrabold" />
+          <Input type="number" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0" className="w-36 text-right text-lg font-extrabold sm:max-w-[180px]" />
         </div>
 
         {overBudget && budget && (

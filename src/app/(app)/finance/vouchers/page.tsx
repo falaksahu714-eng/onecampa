@@ -92,6 +92,7 @@ export default async function VouchersPage({ searchParams }: { searchParams: Pro
       rangeId={session?.range_id ?? null}
       perms={{ raise: can(role, "raise"), certify: can(role, "certify"), pass: can(role, "pass") }}
       prefill={prefill}
+      initialOpenNew={sp.new === "1"}
       initialFilter={sp.status ?? null}
       initialMonth={sp.month ?? null}
       initialProjectFilter={sp.project ?? null}
